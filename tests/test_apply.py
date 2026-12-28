@@ -44,25 +44,3 @@ def test_an_unknown_id_writes_no_brief_and_keeps_the_others(cli, home, brief):
     brief("J6")
     cli("track.py", "brief", "J99", "--out", home / "briefs", code=1)
     assert (home / "briefs" / "J6.txt").exists()
-
-
-def test_a_question_once_answered_goes_into_the_form_answers(home, cli):
-    cli("questions.py", "add", "fact", "How long is your notice?", "key=relocation", "job=J6")
-    cli("questions.py", "answer", "fact-relocation", "Yes, inside Italy")
-    assert "Yes, inside Italy" in (home / "career-records" / "career.json").read_text(encoding="utf-8")
-    cli("questions.py", "add", "fact", "Would you move?", "key=relocation", code=1)
-
-
-def test_a_private_answer_stays_in_the_profile(home, cli):
-    cli("questions.py", "add", "fact", "Any allergy?", "key=allergies", "personal=yes", "job=J6")
-    cli("questions.py", "answer", "fact-allergies", "peanuts")
-    assert "peanuts" not in (home / "career-records" / "career.json").read_text(encoding="utf-8")
-    assert "peanuts" in (home / "profile" / "profile.json").read_text(encoding="utf-8")
-
-
-def test_an_answered_question_ends_the_wait_it_was_for(cli, job):
-    out = cli("questions.py", "add", "general", "Which city?", "job=J1")
-    question = out.split()[0]
-    cli("track.py", "wait", "J1", "needs-person", "which city", f"question={question}")
-    cli("questions.py", "answer", question, "Rome")
-    assert job("J1")["status"] == "found" and not job("J1").get("todo")

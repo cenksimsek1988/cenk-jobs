@@ -1,5 +1,6 @@
 """One job's way: found, sent, answered, ended."""
 
+import datetime
 import json
 
 import pytest
@@ -27,6 +28,15 @@ def test_an_application_sent_keeps_its_cv_letter_and_day(cli, job):
     assert sent["note"] == "sent on Greenhouse"
 
 
+def test_the_cv_that_went_out_is_known_by_the_persons_versions(home, cli, job):
+    env = home / "job-search.env"
+    env.write_text(env.read_text(encoding="utf-8") + "CV_VERSIONS_DIR=versions\n", encoding="utf-8")
+    (home / "versions").mkdir()
+    (home / "versions" / "3 Tech Lead.json").write_text("{}", encoding="utf-8")
+    cli("track.py", "sent", "J6", "cv=Jane-Doe-CV-Tech-Lead.pdf", "letter=none")
+    assert job("J6")["cv_variant"] == "Tech Lead"
+
+
 @pytest.mark.parametrize("args", [("set", "J2", "closed", "x"), ("end", "J2", "fit-hard")])
 def test_a_sent_job_is_never_ended_as_if_it_were_not_sent(cli, job, args):
     cli("track.py", *args, code=1)
@@ -47,9 +57,29 @@ def test_a_batch_writes_the_good_lines_and_names_the_bad_one(home, cli, job):
     assert job("J1")["status"] == "skipped"
 
 
+def test_a_bad_line_leaves_an_ended_job_where_it_was(home, cli, job):
+    (home / "lines.txt").write_text("J90\tclosed\tno\nJ1\tskipped\tno\n", encoding="utf-8")
+    assert "left out: J90" in cli("track.py", "set", "--file", "lines.txt")
+    assert job("J90") is None
+
+
+def test_a_batch_of_commands_leaves_out_the_lines_that_cannot_be(home, cli, job):
+    lines = ["# after the interview", 'role J1 "an open quote', "outcome J2", 'role J8 "Staff Engineer"']
+    (home / "lines.txt").write_text("\n".join(lines), encoding="utf-8")
+    said = cli("track.py", "batch", "lines.txt")
+    assert "left out: role J1" in said and "left out: outcome J2" in said
+    assert job("J8")["title"] == "Staff Engineer"
+
+
 def test_signing_in_frees_the_job_that_waited_for_it(cli, job):
     cli("track.py", "signed-in", "Workday · Wonka")
     assert job("J7")["status"] == "pending" and not job("J7").get("todo") and not job("J7").get("waits_on")
+
+
+def test_signing_in_takes_out_the_to_do_of_a_job_already_sent(cli, job):
+    cli("track.py", "todo", "J2", "add", "click", "Sign in to read the status", "login=Workday · Wonka")
+    cli("track.py", "signed-in", "Workday · Wonka")
+    assert job("J2")["status"] == "submitted" and not job("J2").get("todo")
 
 
 def test_a_wait_names_what_the_person_must_do_once(cli, job):
@@ -102,8 +132,6 @@ def test_two_weeks_with_no_word_is_no_answer(cli):
 
 
 def test_a_receipt_counts_as_a_word(cli):
-    import datetime
-
     cli("track.py", "received", "J3", datetime.date.today().isoformat())
     assert "stage=pending" in cli("track.py", "get", "J3", "stage")
 

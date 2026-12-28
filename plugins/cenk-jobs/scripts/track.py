@@ -3,23 +3,27 @@
 A word like key=value sets one of the job's keys; any other word is the text. `track.py <command> --help` says more."""
 
 import argparse
+import json
 import os
 import re
 import shlex
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import brief
+import check
 import employers
 import folders
 import jobs
 import jsenv
 import logins
 import model
+import refit
 import store
 import views
 from privacy import no_pay
 
-PAGES = "the pages show the records as they were: dashboard.py render"
+PAGES_BEHIND = "the pages show the records as they were: dashboard.py render"
 
 
 def split(words, keys):
@@ -49,58 +53,60 @@ def options(pairs, known):
 def add(rec, a):
     """a job by its link, as found; or every job of a search file"""
     if a.file:
-        import json
-
         with open(a.file, encoding="utf-8-sig") as f:
             added, said = jobs.add_found(rec, json.load(f), os.path.basename(a.file))
         return [*said, f"added {len(added)} of {os.path.basename(a.file)}"]
     if len(a.words) < 4:
         sys.exit("track.py add <id> <employer> <title> <link> [key=value ...]")
     pairs, _ = split(a.words[4:], jobs.FIELDS)
-    given, said = jobs.fields(rec.env, pairs, False, "track.py add")
+    given, said = jobs.fields(rec.env, pairs, happened=False)
     return said + jobs.add(rec, *a.words[:4], given)
 
 
 def change(rec, a):
     """a job's status, note and keys, by hand"""
     if a.file:
-        return lines(rec, a.file, lambda i, status, note="": jobs.change(rec, i, status, note))
+        return each_line(rec, a.file, ("id", "status", "note"), jobs.change)
     pairs, note = split(a.words, jobs.FIELDS)
-    given, said = jobs.fields(rec.env, pairs, a.status == model.SENT or a.status in model.ENDED, "track.py set")
+    given, said = jobs.fields(rec.env, pairs, happened=a.status == model.SENT or a.status in model.ENDED)
     return said + jobs.change(rec, need(a.id), need(a.status), note, given)
 
 
 def sent(rec, a):
     """an application that went out: cv=<version or file> letter=<file|none> "<how>" """
     pairs, note = split(a.words, jobs.FIELDS)
-    given, said = jobs.fields(rec.env, pairs, True, "track.py sent")
+    given, said = jobs.fields(rec.env, pairs, happened=True)
     said += jobs.sent(rec, a.id, note, given) + jobs.moved(rec, a.id, "status")
-    kept = folders.keep_sent(rec.env, rec, a.id) if folders.root(rec.env) else []
-    return said + [f"kept in its folder: {name}" for name in kept]
+    return said + [f"kept in its folder: {name}" for name in folders.keep_sent(rec.env, rec, a.id)]
 
 
 def end(rec, a):
     """a job over before it was sent: <reason> [<detail>] [<note>]"""
     if a.file:
-        return lines(rec, a.file, lambda i, reason, detail="", note="": jobs.end(rec, i, reason, detail, note))
+        return each_line(rec, a.file, ("id", "reason", "detail", "note"), jobs.end)
     if len(a.words) > 2:
         sys.exit("track.py end <id> <reason> [<detail>] [<note>]")
     return jobs.end(rec, need(a.id), need(a.reason), *a.words)
 
 
-def lines(rec, file, act):
+def each_line(rec, file, columns, act):
     """A file of tab-separated lines, one job each: the good ones are written, each bad one is named."""
     out = []
-    with open(file, encoding="utf-8-sig") as f:
-        rows = [line.rstrip("\r\n").split("\t") for line in f if line.strip()]
-    for row in rows:
+    for line in lines_of(file):
+        cells = line.split("\t")
         try:
-            if rec.job(row[0]) is None:
-                sys.exit(f"no job {row[0]} in the records")
-            out += act(*row)
-        except (SystemExit, TypeError) as fault:
-            out.append(f"left out: {' '.join(row)[:80]}: {fault}")
+            if not 2 <= len(cells) <= len(columns):
+                sys.exit(f"a line is {'<TAB>'.join(f'<{c}>' for c in columns)}")
+            with rec.undone_on_exit():
+                out += act(rec, *cells)
+        except SystemExit as fault:
+            out.append(f"left out: {' '.join(cells)[:80]}: {fault}")
     return out
+
+
+def lines_of(file):
+    with open(file, encoding="utf-8-sig") as f:
+        return [line.rstrip("\r\n") for line in f if line.strip()]
 
 
 def need(word):
@@ -138,8 +144,7 @@ def todo(rec, a):
         held = (rec.job(a.id) or {}).get("todo") or []
         return [jobs.todo_line(n, t) for n, t in enumerate(held, 1)] or ["no to-dos"]
     if a.do == "add" and len(a.words) > 1:
-        keys = ("where", "due", "link", "login", "since", "owner", "closes", "question")
-        return jobs.todo_add(rec, a.id, a.words[0], a.words[1], **options(a.words[2:], keys))
+        return jobs.todo_add(rec, a.id, *a.words[:2], **options(a.words[2:], jobs.TODO_KEYS))
     if a.do == "done" and len(a.words) == 1:
         return jobs.todo_done(rec, a.id, a.words[0])
     sys.exit('todo <id> add <kind> "<text>" [key=value ...] | done <n>|all|kind=<kind> | list')
@@ -156,9 +161,8 @@ def step(rec, a):
         first = not model.holder(rec.all, a.id).get("steps")
         said = jobs.step_add(rec, a.id, a.words)
         owner = model.process(rec.all, a.id)[0]
-        if folders.root(rec.env):
-            job = rec.job(owner)
-            folders.step_folder(folders.make(rec.env, rec, owner), len(job["steps"]), job["steps"][-1], job["employer"])
+        job = rec.job(owner)
+        folders.step_folder(folders.make(rec.env, rec, owner), len(job["steps"]), job["steps"][-1], job["employer"])
         return said + (first_step(rec, a.id) if first else [])
     if a.do in ends and a.words:
         return jobs.step_end(rec, a.id, ends[a.do], *a.words[:2])
@@ -172,18 +176,15 @@ def step(rec, a):
 def first_step(rec, job_id):
     """An employer that answers for the first time gets its full check before the step, unless a fresh one is there."""
     job = rec.jobs[model.process(rec.jobs, job_id)[0]]
-    book = employers.of(rec)
-    if book.screened(job["employer"]) or any(t["text"] == model.FULL_CHECK for t in job.get("todo") or []):
+    employer, book = job["employer"], employers.of(rec)
+    if book.screened(employer) or any(t["text"] == model.FULL_CHECK for t in job.get("todo") or []):
         return []
     said = jobs.todo_add(rec, job_id, "todo", model.FULL_CHECK, owner="claude", closes="check")
-    return [
-        *said,
-        f'{job_id}: {job["employer"]} has no full check yet: screen.py start <folder> --check "{job["employer"]}"',
-        *(
-            f"{job['employer']}: {w['label']} ({w['level']}): {w['fact']} {w['source']}: tell the person"
-            for w in book.asks(job["employer"], "warn")
-        ),
-    ]
+    said.append(f'{job_id}: {employer} has no full check yet: screen.py start <folder> --check "{employer}"')
+    for found in book.asks(employer, "warn"):
+        said.append(f"{employer}: {found['label']} ({found['level']}): {found['fact']} {found['source']}: "
+                    "tell the person")  # fmt: skip
+    return said
 
 
 def outcome(rec, a):
@@ -199,24 +200,20 @@ def received(rec, a):
 def batch(rec, a):
     """a file of commands, one a line, written in one go: each line that cannot be is named and left out"""
     out, parser = [], build()
-    with open(a.file, encoding="utf-8-sig") as f:
-        rows = [line.strip() for line in f if line.strip() and not line.startswith("#")]
-    for row in rows:
-        words = shlex.split(row)
-        if words[0] not in EVENTS or words[0] == "batch":
-            out.append(f"left out: {row[:80]}: one of {', '.join(k for k in EVENTS if k != 'batch')}")
+    allowed = [name for name in EVENTS if name != "batch"]
+    for line in lines_of(a.file):
+        if line.startswith("#"):
             continue
-        before = store.to_text(rec["jobs"]), store.to_text(rec["ended"])
         try:
-            b = parser.parse_args(words)
-            out += EVENTS[words[0]](rec, b)
-        except SystemExit as fault:
-            for name, text in zip(("jobs", "ended"), before, strict=True):  # half an event is no event
-                import json
-
-                rec[name].clear()
-                rec[name].update(json.loads(text))
-            out.append(f"left out: {row[:80]}: {fault}")
+            words = shlex.split(line)
+            if words[0] not in allowed:
+                sys.exit(f"one of {', '.join(allowed)}")
+            call = parser.parse_args(words)
+            with rec.undone_on_exit():
+                out += EVENTS[call.command](rec, call)
+        except (SystemExit, ValueError) as fault:  # ValueError: a quote with no end
+            why = "its words are no call of that command" if str(fault) == "2" else fault  # argparse printed the rest
+            out.append(f"left out: {line[:80]}: {why}")
     return out
 
 
@@ -237,20 +234,20 @@ def get(env, a):
     return [views.get(views.View(env), a.id, a.fields.split(","))]
 
 
-def listed(env, a):
+def list_(env, a):
     """the open jobs, one status, one employer's, --count, or a list: waiting, steps, outcomes, logins, stale"""
     view = views.View(env)
     if a.count:
         return views.counts(view)
-    rows = (
-        views.table(views.LISTS[a.what](view))
-        if a.what in views.LISTS
-        else views.listed(view, a.what if a.what in model.STATUSES else "", a.employer)
-    )
-    if a.what and a.what not in views.LISTS and a.what not in model.STATUSES:
+    if a.what in views.LISTS:
+        rows = views.table(views.LISTS[a.what](view))
+    elif a.what and a.what not in model.STATUSES:
         sys.exit(f"list {'|'.join(views.LISTS)}|<status>")
-    more = [f"{len(rows) - views.LIMIT} more: --all"] if len(rows) > views.LIMIT and not a.all else []
-    return rows[: None if a.all else views.LIMIT] + more or ["none"]
+    else:
+        rows = views.listed(view, a.what, a.employer)
+    if len(rows) > views.LIMIT and not a.all:
+        return [*rows[: views.LIMIT], f"{len(rows) - views.LIMIT} more: --all"]
+    return rows or ["none"]
 
 
 def queue(env, a):
@@ -265,35 +262,27 @@ def queue(env, a):
     return [*rows, *held] or ["nothing to send"]
 
 
-def brief(env, a):
+def briefs(env, a):
     """what fills a job's form; --out <dir>: a file a job, with the contact, for whoever fills it"""
-    import brief as b
-
-    b.brief(env, a.ids, a.out)
+    brief.brief(env, a.ids, a.out)
     return []
 
 
 def regrade(env, a):
     """the fits not sent yet, graded under today's settings"""
-    import refit
-
     refit.regrade(env, a.apply)
     return []
 
 
 def reopen(env, a):
     """the fits only a setting had cut and no longer cuts, back to found"""
-    import refit
-
     refit.reopen(env, a.apply)
     return []
 
 
-def check(env, a):
+def agree(env, a):
     """whether the records agree with each other"""
-    import check as c
-
-    return c.check(env) or ["the records agree"]
+    return check.check(env) or ["the records agree"]
 
 
 EVENTS = {
@@ -301,8 +290,8 @@ EVENTS = {
     "todo": todo, "step": step, "outcome": outcome, "received": received, "batch": batch,
 }  # fmt: skip
 READS = {
-    "show": show, "get": get, "list": listed, "queue": queue, "brief": brief, "regrade": regrade,
-    "reopen": reopen, "check": check,
+    "show": show, "get": get, "list": list_, "queue": queue, "brief": briefs, "regrade": regrade,
+    "reopen": reopen, "check": agree,
 }  # fmt: skip
 
 
@@ -363,7 +352,7 @@ EPILOG = {
     "set": f"statuses: {', '.join(model.STATUSES)}. keys: {', '.join(jobs.FIELDS)}",
     "end": f"reasons: {', '.join(model.REASONS)}",
     "wait": f"statuses: {', '.join(model.WAITING)}",
-    "todo": f"kinds: {', '.join(model.TODO_KINDS)}. keys: where, due, link, login, since, owner, closes, question",
+    "todo": f"kinds: {', '.join(model.TODO_KINDS)}. keys: {', '.join(jobs.TODO_KEYS)}",
     "step": f"keys: {', '.join(jobs.STEP_KEYS)}",
 }
 
@@ -376,10 +365,10 @@ def main(argv):
         return
     with store.edit(env) as rec:
         said = EVENTS[a.command](rec, a)
-        changed = bool(rec.save())
+        changed = rec.save()
     print("\n".join(no_pay(line) for line in said))
     if changed:
-        print(PAGES)
+        print(PAGES_BEHIND)
 
 
 if __name__ == "__main__":

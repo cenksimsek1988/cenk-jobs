@@ -43,6 +43,7 @@ import store
 
 KINDS = ("fact", "job", "decision", "general", "task")
 TASKS = ("sign-in", "sign-up", "ai-interview", "test", "message", "other")
+SIGN_INS = ("sign-in", "sign-up")
 KEYS = ("key", "job", "personal", "detail", "placeholder", "source", "employer", "category", "options", "keep",
         "same_as", "link", "kind", "mail")  # fmt: skip
 YES = ("yes", "true", "1")
@@ -66,6 +67,12 @@ def titles(rec, ids):
     return ", ".join(label(rec, i) for i in ids) or "no job waits"
 
 
+def settled(rec, job_id):
+    """Whether a job was sent or is over, before or after its sending."""
+    job = rec.job(job_id)
+    return bool(job) and (model.is_sent(job) or bool(model.over(rec.all, job_id)[0]))
+
+
 def close(question, status, note):
     question.update({"status": status, status: model.today(), "note": note, "noted_at": now()})
 
@@ -79,151 +86,160 @@ def options_of(text):
     return [{"value": value, "label": said or value} for value, _, said in parts]
 
 
-def _id(questions, kind, text, more):
+def _id(questions, kind, text, jobs, more):
     """The question's id, from its words; two questions of one id: the second gets a few hex digits more."""
-    base, own, size = {
-        "fact": (f"fact-{more.get('key', '')}", more.get("key"), 60),
-        "job": (f"job-{(more['jobs'] or [''])[0]}-{text}", text, 42),
-        "decision": (f"ask-{more.get('employer', '')}", more.get("employer"), 60),
-        "general": (f"q-{text}", text, 42),
-        "task": (f"t-{text}", text, 42),
-    }[kind]
-    field = {"fact": "key", "decision": "employer"}.get(kind, "text")
+    if kind == "fact":
+        field, words, base, size = "key", more["key"], f"fact-{more['key']}", 60
+    elif kind == "decision":
+        field, words, base, size = "employer", more["employer"], f"ask-{more['employer']}", 60
+    else:
+        prefix = {"job": f"job-{(*jobs, '')[0]}", "general": "q", "task": "t"}[kind]
+        field, words, base, size = "text", text, f"{prefix}-{text}", 42
     short = re.sub(r"[^a-z0-9]+", "-", base.lower())[:size].strip("-")
-    longer = f"{short}-{hashlib.sha256(str(own).encode()).hexdigest()[:6]}"
-    held = questions.get(short)
-    return longer if longer in questions or held and held.get(field) != own else short
+    longer = f"{short}-{hashlib.sha256(words.encode()).hexdigest()[:6]}"
+    taken = short in questions and questions[short].get(field) != words
+    return longer if longer in questions or taken else short
 
 
-def _fault(kind, text, more):
+def _fault(rec, kind, text, jobs, more):
     """Why a question cannot be asked like this; "" when it can."""
-    links = {u.rstrip("/.,;:") for u in re.findall(r"https?://[^\s\"'<>)]+", f"{text} {more.get('detail', '')}")}
     if kind == "fact" and not more.get("key"):
         return "a fact needs key=<answer key>"
-    if kind == "job" and not more["jobs"]:
+    if kind == "job" and not jobs:
         return "a job question needs job=<id>"
     if kind == "decision":
-        named = [c.strip() for c in more.get("category", "").split(",")]
-        known = list(employers.rules(more["env"])["categories"])
-        if not more.get("employer") or not all(c in known for c in named):
+        known = employers.of(rec).rules["categories"]
+        if not more.get("employer") or not all(c in known for c in _split(more.get("category", ""))):
             return f"a decision needs employer=<name> and category= of {', '.join(known)}"
-    if kind == "task" and (not re.match(r"https?://\S+$", more.get("link", "")) or more.get("kind") not in TASKS):
-        return f"a task needs link=<its page> and kind= one of {', '.join(TASKS)}"
-    if kind != "task" and not more.get("same_as") and len(more["jobs"]) == 1 and len(links) > 1:
+    if kind == "task":
+        if not re.match(r"https?://\S+$", more.get("link", "")) or more.get("kind") not in TASKS:
+            return f"a task needs link=<its page> and kind= one of {', '.join(TASKS)}"
+        return ""
+    links = {u.rstrip("/.,;:") for u in re.findall(r"https?://[^\s\"'<>)]+", f"{text} {more.get('detail', '')}")}
+    if len(links) > 1 and len(jobs) == 1 and not more.get("same_as"):
         return f"{len(links)} links and one job: name every job, job=<id> each, or leave the other links out"
     return ""
 
 
-def add(rec, kind, text, jobs=(), replace=False, **more):
+def _split(categories):
+    return [c.strip() for c in categories.split(",")]
+
+
+def add(rec, kind, text, jobs=(), replace=False, /, **more):
     """Ask one question: (its id, the lines to print). The same question again only adds its jobs."""
     questions, text = all_of(rec), events.capped("question", text, False)[0]
     more = {k: v for k, v in more.items() if v}
-    fault = _fault(kind, text, {**more, "jobs": jobs, "env": rec.env})
+    fault = _fault(rec, kind, text, jobs, more)
     if fault:
         sys.exit(fault)
-    qid = _id(questions, kind, text, {**more, "jobs": jobs})
-    before, new = questions.get(qid) or {}, []
+    qid = _id(questions, kind, text, jobs, more)
+    before = questions.get(qid) or {}
     if kind == "fact" and not replace and (before.get("status") == "answered" or more["key"] in given(rec.env)):
         sys.exit(f"{more['key']} is answered already: --replace asks it again, a new fact takes a key of its own")
     if before.get("status") == "open":
-        question = before
-        new = [j for j in jobs if j not in question["jobs"]]
+        question, new = before, [j for j in jobs if j not in before["jobs"]]
         question["jobs"] += new
     else:
-        new = list(jobs)
-        question = {"kind": kind, "text": text, "status": "open", "asked": model.today(), "jobs": new}
-        keep = ("key", "detail", "placeholder", "source", "employer", "category", "same_as", "link", "mail")
-        question.update({k: more[k] for k in keep if k in more})
-        if kind == "task":
-            question["task"] = more["kind"]
-        if kind == "decision":
-            names = [c.strip() for c in more["category"].split(",")]
-            labels = employers.of(rec).rules["categories"]
-            question.update(category=names[0], categories=names, manual=True,
-                            category_label=(labels.get(names[0]) or {}).get("label", names[0]))  # fmt: skip
-        if more.get("options"):
-            question["options"] = options_of(more["options"])
-        if kind == "job" and rec.job(jobs[0]):
-            question.update(employer=rec.job(jobs[0])["employer"], role=rec.job(jobs[0])["title"])
-        if more.get("personal") in YES:
-            question["personal"] = True
-        earlier = list(before.get("earlier") or [])
-        answer = before.get("answer")
-        answer = answer.get("answer") if isinstance(answer, dict) else answer
-        if before.get("status") == "answered" and answer:  # asked again: the old answer stays readable
-            earlier.append({"answer": str(answer), "date": before.get("answered", "")})
-        if earlier:
-            question["earlier"] = earlier
+        question, new = _new_question(rec, kind, text, jobs, more), list(jobs)
+        if before.get("status") == "answered" and before.get("answer"):  # asked again: the old answer stays readable
+            last = {"answer": before["answer"]["answer"], "date": before["answered"]}
+            question["earlier"] = [*before.get("earlier", []), last]
+        elif before.get("earlier"):
+            question["earlier"] = before["earlier"]
         questions[qid] = question
     # about a job already sent or ended (withdraw it?): it waits for its answer, whatever becomes of the job
-    if more.get("keep") in YES or any(model.is_sent(rec.job(j) or {}) or _over(rec, j) for j in question["jobs"]):
+    if more.get("keep") in YES or any(settled(rec, j) for j in question["jobs"]):
         question["keep"] = True
     said = [f"{qid} -> {', '.join(question['jobs']) or 'no job'}"]
-    for job_id in new if kind == "task" else ():
-        said += events.moved(rec, job_id, "step")
+    if kind == "task":
+        for job_id in new:
+            said += events.moved(rec, job_id, "step")
     return qid, said
 
 
-def _over(rec, job_id):
-    return bool(model.over(rec.all, job_id)[0])
+def _new_question(rec, kind, text, jobs, more):
+    question = {"kind": kind, "text": text, "status": "open", "asked": model.today(), "jobs": list(jobs)}
+    kept = ("key", "detail", "placeholder", "source", "employer", "same_as", "link", "mail")
+    question.update({k: more[k] for k in kept if k in more})
+    if kind == "task":
+        question["task"] = more["kind"]
+    if kind == "decision":
+        categories = _split(more["category"])
+        rule = employers.of(rec).rules["categories"][categories[0]]
+        question.update(category=categories[0], categories=categories, manual=True,
+                        category_label=rule.get("label", categories[0]))  # fmt: skip
+    if more.get("options"):
+        question["options"] = options_of(more["options"])
+    job = rec.job(jobs[0]) if kind == "job" else None
+    if job:
+        question.update(employer=job["employer"], role=job["title"])
+    if more.get("personal") in YES:
+        question["personal"] = True
+    return question
 
 
 def employer_asks(rec):
     """{employer: {findings, jobs}}: the ones the person's rules leave to them. An employer is asked about only once it
     answered an application that still runs; until then its jobs go on."""
     out = {}
-    for job_id, job in rec.jobs.items():
-        name = job["employer"]
-        if not model.is_sent(job) or not model.answered(model.holder(rec.jobs, job_id)) or _over(rec, job_id):
-            continue
-        found = employers.of(rec).asks(name)
+    for name, ids in employers.of(rec).running().items():
+        ids = [i for i in ids if i in rec.jobs and model.answered(model.holder(rec.jobs, i))]
+        found = employers.of(rec).asks(name) if ids else []
         if found:
-            out.setdefault(name, {"findings": found, "jobs": []})["jobs"].append(job_id)
+            out[name] = {"findings": found, "jobs": ids}
     return out
 
 
 def refresh(rec):
     """Bring the questions up to date with the records: ask about employers, end what nobody needs any more."""
-    questions, asks = all_of(rec), employer_asks(rec)
+    asks = employer_asks(rec)
     for name, ask in asks.items():
-        qid = _id(questions, "decision", "", {"employer": name, "jobs": []})
-        first, *rest = ask["findings"]
-        question = questions.get(qid) or {}
-        if question.get("status") != "open":
-            earlier = question.get("earlier")
-            question = {"kind": "decision", "status": "open", "asked": model.today(), "jobs": []}
-            questions[qid] = {**question, "earlier": earlier} if earlier else question
-        also = "".join(f" Also: {f['label']} ({f['level']}): {f['fact']}" for f in rest)
-        questions[qid].update(
-            text=f"Allow {name}, or exclude?",
-            employer=name,
-            category=first["category"],
-            categories=[f["category"] for f in ask["findings"]],
-            category_label=first["label"],
-            detail=f"{first['label']} ({first['level']}): {first['fact']}{also}",
-            source=first["source"],
-            jobs=sorted({*questions[qid]["jobs"], *ask["jobs"]}),
-        )
-    for question in questions.values():
+        _ask_about(rec, name, **ask)
+    for question in all_of(rec).values():
         if question["status"] != "open":
             continue
-        ids = question.get("jobs") or []
-        if question["kind"] == "decision" and not question.get("manual") and question.get("employer") not in asks:
+        if question["kind"] == "decision" and not question.get("manual") and question["employer"] not in asks:
             close(question, "dropped", "Dropped: no application waits on this decision now.")
-        mine = question["kind"] == "job" or question.get("task") in ("sign-in", "sign-up")
-        if not mine or question.get("keep") or not ids:
-            continue
-        sent = [str(rec.job(j).get("applied") or "") for j in ids if rec.job(j) and model.is_sent(rec.job(j))]
-        if not all(rec.job(j) and (model.is_sent(rec.job(j)) or _over(rec, j)) for j in ids):
-            continue
-        if sent:
-            close(question, "closed", f"Closed: the application was sent on {max(sent)}; nothing to answer now.")
-        else:
-            ends = "; ".join(f"{label(rec, j)} was {model.over(rec.all, j)[0]}" for j in ids)
-            if question.get("discuss"):  # they wanted to talk about it: only they drop it
-                question.update(note=f"{ends}: still needed?", noted_at=now())
-            else:
-                close(question, "dropped", f"Dropped: {ends}; nothing to answer now.")
+        elif question["kind"] == "job" or question.get("task") in SIGN_INS:
+            _end_with_its_jobs(rec, question)
+
+
+def _ask_about(rec, name, findings, jobs):
+    """The question whether to go on with an employer, with what is found of it today."""
+    questions = all_of(rec)
+    qid = _id(questions, "decision", "", [], {"employer": name})
+    question = questions.get(qid) or {}
+    if question.get("status") != "open":
+        earlier = {"earlier": question["earlier"]} if question.get("earlier") else {}
+        question = {"kind": "decision", "status": "open", "asked": model.today(), "jobs": [], **earlier}
+        questions[qid] = question
+    first, facts = findings[0], [f"{f['label']} ({f['level']}): {f['fact']}" for f in findings]
+    question.update(
+        text=f"Allow {name}, or exclude?",
+        employer=name,
+        category=first["category"],
+        categories=[f["category"] for f in findings],
+        category_label=first["label"],
+        detail=" Also: ".join(facts),
+        source=first["source"],
+        jobs=sorted({*question["jobs"], *jobs}),
+    )
+
+
+def _end_with_its_jobs(rec, question):
+    """A question about jobs that were all sent or are over has nothing left to answer."""
+    ids = question["jobs"]
+    if question.get("keep") or not ids or not all(settled(rec, j) for j in ids):
+        return
+    sent = [rec.job(j)["applied"] for j in ids if model.is_sent(rec.job(j))]
+    if sent:
+        close(question, "closed", f"Closed: the application was sent on {max(sent)}; nothing to answer now.")
+        return
+    ends = "; ".join(f"{label(rec, j)} was {model.over(rec.all, j)[0]}" for j in ids)
+    if question.get("discuss"):  # they wanted to talk about it: only they drop it
+        question.update(note=f"{ends}: still needed?", noted_at=now())
+    else:
+        close(question, "dropped", f"Dropped: {ends}; nothing to answer now.")
 
 
 # --- the page ---
@@ -231,29 +247,36 @@ def refresh(rec):
 
 def page(rec):
     """What the Questions page shows: {"questions": [...], "status": {...}}. Sign-ins whose posting ends come first."""
-    clock, rows = datetime.datetime.now().astimezone(), []
+    clock, rows, n_open = datetime.datetime.now().astimezone(), [], 0
     for qid, question in all_of(rec).items():
-        is_open = question["status"] == "open"
-        if not is_open and not _recent(question, clock):
+        if question["status"] == "open":
+            n_open += 1
+        elif not _is_recent(question, clock):
             continue
-        ends = [model.ends_at(rec.jobs[j]) for j in question.get("jobs") or [] if j in rec.jobs]
-        ends = [e for e in ends if e] if is_open and question.get("task") in ("sign-in", "sign-up") else []
-        rows.append((not ends, min(ends)[0] if ends else clock, question.get("category_label", ""), question["asked"],
-                     qid, _shown(rec, question, min(ends) if ends else None, clock)))  # fmt: skip
-    rows.sort(key=lambda row: row[:5])
-    shown = [{**row[5], "id": row[4], "order": n} for n, row in enumerate(rows)]
-    waits = [q for q in all_of(rec).values() if q["status"] == "open"]
-    handled = dict(rec["questions"].get("handled") or {"at": "", "summary": "", "recorded_at": ""})
-    return {"questions": shown,
-            "status": {**handled, "open": len(waits), "dashboard": rec.env.get("DASHBOARD_URL") or ""}}  # fmt: skip
+        end = _first_end(rec, question)
+        order = (not end, end[0] if end else clock, question.get("category_label", ""), question["asked"], qid)
+        rows.append((order, {"id": qid, **_shown(rec, question, end, clock)}))
+    handled = rec["questions"].get("handled") or {}
+    status = {"at": handled.get("at", ""), "summary": handled.get("summary", ""), "open": n_open,
+              "dashboard": rec.env.get("DASHBOARD_URL") or ""}  # fmt: skip
+    return {"questions": [row for _, row in sorted(rows, key=lambda row: row[0])], "status": status}
 
 
-def _recent(question, clock):
+def _first_end(rec, question):
+    """When the first posting of an open sign-in question ends (model.ends_at); None when none says."""
+    if question["status"] != "open" or question.get("task") not in SIGN_INS:
+        return None
+    ends = [model.ends_at(rec.jobs[j]) for j in question["jobs"] if j in rec.jobs]
+    return min((end for end in ends if end), default=None)
+
+
+def _is_recent(question, clock):
+    """Whether a question was done in the last days."""
     try:
-        noted = datetime.datetime.fromisoformat(question["noted_at"].replace("Z", "+00:00"))
-        return clock - noted < datetime.timedelta(SHOWN_DAYS)
-    except (KeyError, TypeError, ValueError):
+        noted = datetime.datetime.fromisoformat(question["noted_at"])
+    except (KeyError, ValueError):
         return False
+    return clock - noted < datetime.timedelta(SHOWN_DAYS)
 
 
 def _shown(rec, question, end, clock):
@@ -262,17 +285,17 @@ def _shown(rec, question, end, clock):
         text += f": posting {'ended' if end[0] < clock else 'ends'} {model.ends_text(end, clock)}"
     last = (question.get("earlier") or [{}])[-1]
     keys = ("kind", "detail", "source", "employer", "role", "placeholder", "note", "noted_at", "options", "task",
-            "link")  # fmt: skip
+            "link", "personal")  # fmt: skip
     row = {
         **{k: question.get(k) for k in keys},
         "text": text,
         "earlier": ", ".join(filter(None, (last.get("answer"), last.get("date")))),
-        "jobs": [label(rec, j) for j in question.get("jobs") or []][:8],
+        "jobs": [label(rec, j) for j in question["jobs"]][:8],
         "category": question.get("category_label"),
         "urgent": bool(end and clock <= end[0] < clock + datetime.timedelta(days=1)),
+        "done": question["status"] != "open",
     }
-    flags = {"open": question["status"] == "open", "done": question["status"] != "open"}
-    return {**{k: v for k, v in row.items() if v}, **flags, "personal": bool(question.get("personal"))}
+    return {k: v for k, v in row.items() if v}
 
 
 # --- answers ---
@@ -286,200 +309,216 @@ def given(env):
 class Round:
     """The answers of one command: what they changed, and what Claude does next."""
 
+    HEADS = {  # what is left for Claude: a list, and the line over it
+        "discuss": "discuss with the person",
+        "act on": "act on, then say what you did (questions.py note)",
+        "finish": "finish",
+        "ask the person": "ask the person (not recorded)",
+        "read first": "read first: record a plain answer with answer, reply to a question",
+    }
+
     def __init__(self, rec, source, typed="", replace=False):
         self.rec, self.source, self.typed, self.replace = rec, source, typed, replace
-        self.go, self.done, self.lines = [], [], []
-        self.lists = {k: [] for k in ("discuss", "act on", "finish", "ask the person", "read first")}
+        self.go, self.done, self.lines = [], [], []  # job ids that go on; answers taken off the page; what to print
+        self.left = {head: [] for head in self.HEADS}
 
     def take(self, qid, answer):
         question, answer = all_of(self.rec).get(qid), str(answer).strip()
-        if not question or question["status"] != "open" or not answer:
-            why = "an empty answer" if question and question["status"] == "open" else "no such open question"
-            self.lines.append(f"{qid}: skipped ({why})")
+        if not question or question["status"] != "open":
+            self.lines.append(f"{qid}: skipped (no such open question)")
             if question and answer:
                 self.done.append(qid)
-            return
-        if answer == "discuss":
-            question.setdefault("discuss", model.today())
-            question.update(note="You chose Discuss: Claude brings it up with you.", noted_at=now())
-            self.lists["discuss"].append(f"{qid}: {question['text']}")
-            if question["kind"] == "decision":  # its jobs go on meanwhile
-                self.go += self.end_waits(qid)
-            return
-        buttons = question["kind"] in ("decision", "task") or question.get("options")
-        if self.source == "Questions page" and not buttons:
+        elif not answer:
+            self.lines.append(f"{qid}: skipped (an empty answer)")
+        elif answer == "discuss":
+            self.discuss(qid, question)
+        elif self.source == "Questions page" and self.is_typed(question):
             private = "[private] " if question.get("personal") else ""
-            self.lists["read first"].append(f"{private}{qid} | {question['text']} | {answer}")
-            return
-        if question.get("options") and answer not in [o["value"] for o in question["options"]]:
-            self.lines.append(f"{qid}: skipped (it takes {', '.join(o['value'] for o in question['options'])})")
-            return
-        kind = "general" if question.get("keep") and question.get("options") else question["kind"]
-        note = getattr(self, f"_{kind}")(qid, question, answer)
+            self.left["read first"].append(f"{private}{qid} | {question['text']} | {answer}")
+        elif question.get("options") and answer not in self.values(question):
+            self.lines.append(f"{qid}: skipped (it takes {', '.join(self.values(question))})")
+        else:
+            self.record(qid, question, answer)
+
+    def discuss(self, qid, question):
+        question.setdefault("discuss", model.today())
+        question.update(note="You chose Discuss: Claude brings it up with you.", noted_at=now())
+        self.left["discuss"].append(f"{qid}: {question['text']}")
+        if question["kind"] == "decision":  # its jobs go on meanwhile
+            self.go += events.answered(self.rec, qid)
+
+    def record(self, qid, question, answer):
+        """An answer goes where it belongs; the part for its kind returns the note for the page, "" when it was not
+        taken."""
+        parts = {"fact": self._fact, "job": self._job, "decision": self._decision, "general": self._general,
+                 "task": self._task}  # fmt: skip
+        about_a_settled_job = question.get("keep") and question.get("options")
+        note = parts["general" if about_a_settled_job else question["kind"]](qid, question, answer)
         if not note:
             return
-        entry = {"answer": self.said(question, answer), "date": model.today(), "source": self.source}
         if not question.get("personal") and not (question["kind"] == "fact" and self.profile_key(question)):
-            question["answer"] = entry
+            question["answer"] = self.entry(self.said(question, answer))
         close(question, "answered", note)
         self.done.append(qid)
         self.lines.append(f"{qid}: recorded - {note}")
-        if not self.still_excluded(question, answer):
-            freed = self.end_waits(qid)
-            self.go += [] if question["kind"] == "decision" and answer == "exclude" else freed
+        if question["kind"] == "decision" and answer == "allow" and self.is_excluded(question):
+            return  # another category of the employer overrides it: its jobs keep waiting
+        freed = events.answered(self.rec, qid)
+        if not (question["kind"] == "decision" and answer == "exclude"):
+            self.go += freed
+
+    @staticmethod
+    def is_typed(question):
+        """Whether the page has a text box for it, no buttons."""
+        return question["kind"] not in ("decision", "task") and not question.get("options")
+
+    @staticmethod
+    def values(question):
+        return [option["value"] for option in question.get("options") or []]
 
     @staticmethod
     def said(question, answer):
+        """The answer as its button says it."""
         return next((o["label"] for o in question.get("options") or [] if o["value"] == answer), answer)
 
-    def still_excluded(self, question, answer):
-        """An allow that another category of the employer still overrides: its jobs keep waiting."""
-        if question["kind"] != "decision" or answer != "allow":
-            return False
+    def entry(self, answer, **more):
+        """An answer as the records keep it, with the person's own words when Claude read it out of them."""
+        entry = {"answer": answer, "date": model.today(), "source": self.source, **more}
+        if self.typed and self.typed != answer:
+            entry["typed"] = self.typed
+        return entry
+
+    def is_excluded(self, question):
         return employers.of(self.rec).excluded(question["employer"])
 
-    def end_waits(self, qid):
-        """The jobs freed: every wait and to-do that stood for this question, whatever jobs it names."""
-        freed = []
-        for job_id, job in list(self.rec.jobs.items()):
-            if any(w.get("question") == qid for w in [job.get("waits_on") or {}, *(job.get("todo") or [])]):
-                events.end_wait(self.rec, job_id, qid, f"answered: {qid}")
-                freed.append(job_id)
-        return freed
-
-    def _open(self, question):
+    def _to_send(self, question):
         """The question's jobs that are not over and not sent."""
-        return [j for j in question.get("jobs") or [] if model.is_open(self.rec.jobs.get(j) or {})
-                and not model.is_sent(self.rec.jobs[j])]  # fmt: skip
+        return [j for j in question["jobs"] if model.is_open(self.rec.jobs.get(j) or {})]
 
     def _decision(self, qid, question, answer):
         if answer not in employers.DECISIONS:
             self.lines.append(f"{qid}: skipped (a decision is allow or exclude)")
             return ""
-        name, why = question["employer"], question.get("category_label") or question.get("category", "")
-        for category in question.get("categories") or [question["category"]]:
+        name, why = question["employer"], question["category_label"]
+        for category in question["categories"]:
             employers.of(self.rec).decide(name, answer, category)
         if answer == "exclude":
-            note = f"employer excluded: your decision ({why})"
-            for job_id in (out := self._open(question)):
-                events.end(self.rec, job_id, "employer-excluded", question.get("category", "")[:60], note[:120])
+            out, note = self._to_send(question), f"employer excluded: your decision ({why})"[:120]
+            for job_id in out:
+                events.end(self.rec, job_id, "employer-excluded", question["category"][:60], note)
             return f"Excluded: {name} is on your list of excluded employers; not sent: {titles(self.rec, out)}."
-        still = self.still_excluded(question, answer)
-        if still:
+        if self.is_excluded(question):
             return f"Allowed for {why}; {name} stays excluded for another reason."
-        for job_id in question.get("jobs") or []:
+        for job_id in question["jobs"]:
             if (self.rec.ended.get(job_id) or {}).get("status") == "excluded":
                 events.change(self.rec, job_id, "pending", f"employer allowed: your decision ({why})"[:120])
-        self.go += question.get("jobs") or []
-        return f"Allowed: {name} is cleared by your decision; going on: {titles(self.rec, self._open(question))}."
+        self.go += question["jobs"]
+        return f"Allowed: {name} is cleared by your decision; going on: {titles(self.rec, self._to_send(question))}."
 
     def _task(self, qid, question, answer):
         if answer != "done":
             self.lines.append(f"{qid}: skipped (a task's answer is done)")
             return ""
         if question.get("mail"):
-            self.lists["finish"].append(f"{qid} | {question['text']} | its mail {question['mail']}: label it done")
+            self.left["finish"].append(f"{qid} | {question['text']} | its mail {question['mail']}: label it done")
         return f"Done on {model.today()}."
 
     def _general(self, qid, question, answer):
         said = self.said(question, answer)
-        self.lists["act on"].append(f"{qid} | {question['text']} | {said} | {', '.join(question.get('jobs') or [])}")
+        self.left["act on"].append(f"{qid} | {question['text']} | {said} | {', '.join(question['jobs'])}")
         return f'Your answer: "{said[:80]}". Claude acts on it and notes here what it did.'
 
     @staticmethod
     def profile_key(question):
         """Where a fact lives in the person's profile; "" for one of the career record."""
         key = question["key"]
-        return key if key.startswith(("person.", "private.")) else f"private.{key}" if question.get("personal") else ""
+        if key.startswith(("person.", "private.")):
+            return key
+        return f"private.{key}" if question.get("personal") else ""
 
     def _fact(self, qid, question, answer):
-        key, env = self.profile_key(question), self.rec.env
-        waits = titles(self.rec, question.get("jobs") or [])
-        if not key:
-            entry = {"answer": answer, "date": model.today(), "source": self.source, "question": question["text"]}
-            if self.typed and self.typed != answer:
-                entry["typed"] = self.typed
-            with career.edit(env) as data:
-                answers = data.setdefault("form_answers", {})
-                old = answers.get(question["key"])
-                if old:
-                    old = old if isinstance(old, dict) else {"answer": old}
-                    entry["history"] = [*(old.get("history") or []), {k: v for k, v in old.items() if k != "history"}]
-                answers[question["key"]] = entry
-            self.go += question.get("jobs") or []
-            return f'Saved in your records: "{answer[:80]}". Forms take it from there; waiting on it: {waits}.'
-        value = answer
+        if self.profile_key(question):
+            return self._profile_fact(qid, question, answer)
+        with career.edit(self.rec.env) as data:
+            answers = data.setdefault("form_answers", {})
+            entry, old = self.entry(answer, question=question["text"]), answers.get(question["key"])
+            if old:
+                old = old if isinstance(old, dict) else {"answer": old}
+                entry["history"] = [*(old.get("history") or []), {k: v for k, v in old.items() if k != "history"}]
+            answers[question["key"]] = entry
+        self.go += question["jobs"]
+        waits = titles(self.rec, question["jobs"])
+        return f'Saved in your records: "{answer[:80]}". Forms take it from there; waiting on it: {waits}.'
+
+    def _profile_fact(self, qid, question, answer):
+        key, env, value = self.profile_key(question), self.rec.env, answer
         if key.startswith("private."):
             value = {"answer": answer, "date": model.today(), "source": self.source,
                      "words": self.typed or answer, "question": question["text"]}  # fmt: skip
         try:
             held = profilelib.get(key, env)
-            if not (isinstance(held, dict) and isinstance(value, dict) and held.get("answer") == answer):
+            known = isinstance(held, dict) and isinstance(value, dict) and held.get("answer") == answer
+            if not known:
                 profilelib.set_value(key, value, held if self.replace else profilelib.ABSENT, env)
         except profilelib.ProfileError as fault:
-            if fault.code != 3:
-                self.lists["ask the person"].append(f"{qid} ({key}): {fault}")
-                return ""
-            question.update(note="Your profile holds another answer: Claude asks which one is right.", noted_at=now())
-            self.lists["ask the person"].append(
-                f"{qid} ({key}): the profile holds another value: show both, then answer {qid} ... replace=yes"
-            )
+            why = str(fault)
+            if fault.code == 3:
+                note = "Your profile holds another answer: Claude asks which one is right."
+                question.update(note=note, noted_at=now())
+                why = f"the profile holds another value: show both, then answer {qid} ... --replace"
+            self.left["ask the person"].append(f"{qid} ({key}): {why}")
             return ""
-        self.go += question.get("jobs") or []
+        self.go += question["jobs"]
         return "Kept in your profile, private." if key.startswith("private.") else f"Saved in your profile ({key})."
 
     def _job(self, qid, question, answer):
-        values = [o["value"] for o in question.get("options") or []]
-        if "skip" not in values and "decline" not in values:  # a field of the form
-            entry = {"question": question["text"], "answer": self.said(question, answer), "date": model.today(),
-                     "source": self.source}  # fmt: skip
-            if self.typed and self.typed != answer:
-                entry["typed"] = self.typed
-            held = [j for j in question.get("jobs") or [] if self.rec.job(j)]
-            for job_id in held:
-                job = self.rec.job(job_id)
-                answers = job.setdefault("prep", {}).setdefault("answers", [])
-                answers[:] = [a for a in answers if a.get("question") != question["text"]] + [entry]
-            self.go += held
-            return "Saved with the application's answers; Claude puts it into the form."
-        if question.get("same_as"):
+        if not {"skip", "decline"} & set(self.values(question)):
+            return self._form_field(question, answer)
+        ids, same_as = question["jobs"], question.get("same_as")
+        if same_as:
             word = {"skip": "same", "again": "again"}.get(answer, "another")
-            for job_id in question["jobs"]:
-                offers.answered(self.rec, job_id, word, question["same_as"])
-        if answer in ("skip", "decline"):
-            reason, detail = ("person-declined", "") if answer == "decline" else ("other", "")
-            if answer == "skip" and question.get("same_as"):
-                reason, detail = "repost", question["same_as"]
-            for job_id in self._open(question):
-                events.end(self.rec, job_id, reason, detail, f"your answer ({self.source}): {answer}")
-            return f"Not applying: {titles(self.rec, question['jobs'])}."
-        self.go += question["jobs"]
-        return f"{self.said(question, answer)}: the application goes on; Claude notes here how far it got."
+            for job_id in ids:
+                offers.answered(self.rec, job_id, word, same_as)
+        if answer not in ("skip", "decline"):
+            self.go += ids
+            return f"{self.said(question, answer)}: the application goes on; Claude notes here how far it got."
+        reason, detail = "person-declined" if answer == "decline" else "other", ""
+        if answer == "skip" and same_as:
+            reason, detail = "repost", same_as
+        for job_id in self._to_send(question):
+            events.end(self.rec, job_id, reason, detail, f"your answer ({self.source}): {answer}")
+        return f"Not applying: {titles(self.rec, ids)}."
+
+    def _form_field(self, question, answer):
+        entry = self.entry(self.said(question, answer), question=question["text"])
+        held = [j for j in question["jobs"] if self.rec.job(j)]
+        for job_id in held:
+            prep = self.rec.job(job_id).setdefault("prep", {})
+            others = [a for a in prep.get("answers") or [] if a.get("question") != question["text"]]
+            prep["answers"] = [*others, dict(entry)]
+        self.go += held
+        return "Saved with the application's answers; Claude puts it into the form."
 
     def finish(self):
         """The lines Claude acts on, and the mark the page's Send button counts from."""
-        talks = sum(1 for q in all_of(self.rec).values() if q["status"] == "open" and q.get("discuss"))
         recorded = sum(1 for line in self.lines if ": recorded - " in line)
-        if recorded or self.lists["discuss"]:
+        if recorded or self.left["discuss"]:
+            to_discuss = sum(1 for q in all_of(self.rec).values() if q["status"] == "open" and q.get("discuss"))
             before = self.rec["questions"].get("handled") or {}
             self.rec["questions"]["handled"] = {
                 "at": now(),
                 "recorded_at": now() if recorded else before.get("recorded_at", ""),
-                "summary": f"{recorded} recorded" + (f", {talks} to discuss" if talks else ""),
+                "summary": f"{recorded} recorded" + (f", {to_discuss} to discuss" if to_discuss else ""),
             }
         go = sorted({j for j in self.go if j in self.rec.jobs and not model.is_sent(self.rec.jobs[j])})
-        tell = {
-            "discuss": "discuss with the person",
-            "act on": "act on, then say what you did (questions.py note)",
-            "finish": "finish",
-            "ask the person": "ask the person (not recorded)",
-            "read first": "read first: record a plain answer with answer, reply to a question",
-        }
         out = list(self.lines)
-        out += [f"go on with: {' '.join(go)}"] if go else []
-        out += [f"delete these answers on the page: {' '.join(self.done)}"] if self.done else []
-        for key, head in tell.items():
-            out += [f"{head}:", *(f"  {line}" for line in self.lists[key])] if self.lists[key] else []
+        if go:
+            out.append(f"go on with: {' '.join(go)}")
+        if self.done:
+            out.append(f"delete these answers on the page: {' '.join(self.done)}")
+        for key, head in self.HEADS.items():
+            if self.left[key]:
+                out += [f"{head}:", *(f"  {line}" for line in self.left[key])]
         return out or ["no answers"]
 
 
@@ -496,12 +535,51 @@ def saved_answers(folder):
     return out
 
 
-# --- the command ---
+# --- the commands ---
+
+
+def listed(rec):
+    for qid, question in all_of(rec).items():
+        if question["status"] == "open":
+            print(f"{qid:44} {question['kind']:8} {question['text']}  [{', '.join(question['jobs'])}]")
+
+
+def ask(rec, a):
+    pairs = [word.partition("=")[::2] for word in a.more]
+    if any(key not in KEYS for key, _ in pairs):
+        a.refuse(f"add takes {', '.join(k + '=' for k in KEYS)}")
+    ids = [value for key, value in pairs if key == "job"]
+    more = {key: value for key, value in pairs if key != "job"}
+    return add(rec, a.kind, a.text, ids, a.replace, **more)[1]
+
+
+def record(rec, a):
+    answers = Round(rec, "Questions page")
+    for qid, answer in saved_answers(a.folder):
+        answers.take(qid, answer)
+    return answers.finish()
+
+
+def answer(rec, a):
+    text = pathlib.Path(a.file).read_text(encoding="utf-8-sig") if a.file else a.text
+    if text is None:
+        a.refuse("answer takes the text, or --file")
+    answers = Round(rec, "Questions page, read by Claude" if a.typed else "chat", a.typed, a.replace)
+    answers.take(a.question, text)
+    return answers.finish()
+
+
+def note(rec, a):
+    if a.question not in all_of(rec):
+        sys.exit(f"no question {a.question}")
+    all_of(rec)[a.question].update(note=a.text, noted_at=now())
+    return [f"{a.question}: noted"]
 
 
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--env")
+    parser.set_defaults(refuse=parser.error)
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
     commands.add_parser("list")
     p = commands.add_parser("add")
@@ -518,42 +596,15 @@ def main(argv):
     p = commands.add_parser("note")
     p.add_argument("question")
     p.add_argument("text")
-    commands.add_parser("record").add_argument("file")
+    commands.add_parser("record").add_argument("folder")
     for p in commands.choices.values():  # --env reads the same before and after the command
         p.add_argument("--env", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     a = parser.parse_args(argv)
     env = jsenv.load(a.env, __file__)
     if a.command == "list":
-        for qid, question in all_of(store.read(env)).items():
-            if question["status"] == "open":
-                print(f"{qid:44} {question['kind']:8} {question['text']}  [{', '.join(question.get('jobs') or [])}]")
-        return
+        return listed(store.read(env))
     with store.edit(env) as rec:
-        if a.command == "add":
-            keys = [w.partition("=")[::2] for w in a.more]
-            if any(key not in KEYS for key, _ in keys):
-                parser.error(f"add takes {', '.join(k + '=' for k in KEYS)}")
-            jobs_ = [value for key, value in keys if key == "job"]
-            more = {key: value for key, value in keys if key != "job"}
-            said = add(rec, a.kind, a.text, replace=a.replace, jobs=jobs_, **more)[1]
-        elif a.command == "note":
-            if a.question not in all_of(rec):
-                sys.exit(f"no question {a.question}")
-            all_of(rec)[a.question].update(note=a.text, noted_at=now())
-            said = [f"{a.question}: noted"]
-        elif a.command == "record":
-            answers = Round(rec, "Questions page")
-            for qid, answer in saved_answers(a.file):
-                answers.take(qid, answer)
-            said = answers.finish()
-        else:
-            text = pathlib.Path(a.file).read_text(encoding="utf-8-sig") if a.file else a.text
-            if text is None:
-                parser.error("answer takes the text, or --file")
-            source = "Questions page, read by Claude" if a.typed else "chat"
-            answers = Round(rec, source, a.typed, a.replace)
-            answers.take(a.question, text)
-            said = answers.finish()
+        said = {"add": ask, "record": record, "answer": answer, "note": note}[a.command](rec, a)
     print("\n".join(said))
     if said != ["no answers"]:
         print("the pages show the records as they were: dashboard.py render")

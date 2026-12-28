@@ -42,18 +42,18 @@ def name_of(job_id, job):
     return kept if own else safe(f"{job_id} {job['employer']} - {job['title']}")
 
 
-def root(env):
-    return env.path("APPLICATIONS_DIR") if env.get("APPLICATIONS_DIR") else ""
+def _path(env, job_id, job):
+    return os.path.join(env.path("APPLICATIONS_DIR"), name_of(job_id, job))
 
 
 def folder(env, job_id, job):
-    path = os.path.join(root(env), name_of(job_id, job)) if root(env) else ""
-    return path if path and os.path.isdir(path) else ""
+    path = _path(env, job_id, job)
+    return path if os.path.isdir(path) else ""
 
 
 def make(env, rec, job_id):
     job = rec.job(job_id)
-    path = os.path.join(root(env) or os.path.join(env.home, "job-applications"), name_of(job_id, job))
+    path = _path(env, job_id, job)
     os.makedirs(path, exist_ok=True)
     job["folder"] = os.path.basename(path)
     return path
@@ -75,15 +75,14 @@ def step_folder(path, number, step, employer=""):
 def keep_sent(env, rec, job_id):
     """The CV and the letter that went out, copied once into the job's folder: a later build never changes them.
     Returns the names copied."""
-    job, copied = rec.job(job_id), []
-    prep = job.get("prep") or {}
-    for given, place in (
-        (job.get("cv") if "." in str(job.get("cv")) else prep.get("cv_pdf"), "CVS_DIR"),
-        ("" if job.get("letter") == "none" else prep.get("letter_pdf") or job.get("letter"), "LETTERS_DIR"),
-    ):
-        name = os.path.basename(str(given or "").replace("\\", "/"))
-        places = [os.path.join(env.home, str(given or ""))]
-        places += [os.path.join(env.path(place), name)] if env.get(place) else []
+    job = rec.job(job_id)
+    prep, copied = job.get("prep") or {}, []
+    cv = job["cv"] if "." in job.get("cv", "") else prep.get("cv_pdf")  # a name with no file: the prepared one
+    letter = "" if job.get("letter") == "none" else prep.get("letter_pdf") or job.get("letter")
+    for given, setting in ((cv, "CVS_DIR"), (letter, "LETTERS_DIR")):
+        given = str(given or "").replace("\\", "/")
+        name = os.path.basename(given)
+        places = (os.path.join(env.home, given), env.path(setting, name))
         source = next((p for p in places if name and os.path.isfile(p)), "")
         if source:
             target = os.path.join(make(env, rec, job_id), name)

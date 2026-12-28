@@ -48,7 +48,8 @@ def in_rules(book, category):
 def view(book, name):
     """What `check` prints of a name."""
     seen = book.judge(name)
-    unknown = [c for c in book.rules["categories"] if seen["checks"].get(c, {}).get("status", "unknown") == "unknown"]
+    checks = seen["checks"]
+    unknown = [c for c in book.rules["categories"] if c not in checks or checks[c]["status"] == "unknown"]
     out = {k: v for k, v in seen.items() if k not in ("decided", "findings")}
     out.update(why=book.why(name), unknown=unknown, research=employers.research(name))
     if book.entry(name).get("environment"):
@@ -57,28 +58,35 @@ def view(book, name):
 
 
 def check(rec, a):
-    book = employers.of(rec)
-    if not a.file:
-        if not a.names:
-            sys.exit("check takes names, or --file <search file>")
-        return [json.dumps([view(book, name) for name in a.names], ensure_ascii=False, indent=1)]
-    ids = {}
-    for company in (store.read_json(a.file) or {}).get("companies") or []:
-        ids.setdefault(company["name"], []).extend(j["id"] for j in company.get("jobs") or [])
+    if a.file:
+        return check_search(rec, a.file, a.record)
+    if not a.names:
+        sys.exit("check takes names, or --file <search file>")
+    return [json.dumps([view(employers.of(rec), name) for name in a.names], ensure_ascii=False, indent=1)]
+
+
+def check_search(rec, file, end_excluded):
+    book, ids = employers.of(rec), {}  # {employer: the ids of its jobs in the file}
+    for company in (store.read_json(file) or {}).get("companies") or []:
+        ids.setdefault(company["name"], []).extend(job["id"] for job in company.get("jobs") or [])
     seen = [book.judge(name) for name in ids]
-    look = [s for s in seen if s["verdict"] == "exclude" or s["possible"] or s["due"]]
-    lines = [f"{s['name']} | {s['verdict']} | {'; '.join(book.why(s['name']))[:240]}" for s in look]
     excluded = [s["name"] for s in seen if s["verdict"] == "exclude"]
+    look = [s for s in seen if s["verdict"] == "exclude" or s["possible"] or s["due"]]
     never = sum(s["never_checked"] for s in seen)
+    lines = [f"{s['name']} | {s['verdict']} | {'; '.join(book.why(s['name']))[:240]}" for s in look]
     lines.append(
         f"checked {len(seen)}: {len(excluded)} excluded, {len(look) - len(excluded)} to look at, {never} never checked"
     )
-    if a.record:
-        ends = [(i, name) for name in excluded for i in ids[name] if model.is_open(rec.jobs.get(i) or {})]
-        for job_id, name in ends:
-            jobs.end(rec, job_id, "employer-excluded", "", model.shorten(book.exclusion_note(name), model.CAPS["note"]))
-        lines.append(f"excluded: {len(ends)} job(s)")
-    return lines
+    if not end_excluded:
+        return lines
+    ended = 0
+    for name in excluded:
+        note = model.shorten(book.exclusion_note(name), model.CAPS["note"])
+        for job_id in ids[name]:
+            if model.is_open(rec.jobs.get(job_id) or {}):
+                jobs.end(rec, job_id, "employer-excluded", "", note)
+                ended += 1
+    return [*lines, f"excluded: {ended} job(s)"]
 
 
 def record(rec, a):

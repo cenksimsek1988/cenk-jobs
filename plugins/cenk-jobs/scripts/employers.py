@@ -20,6 +20,7 @@ import hashlib
 import json
 import pathlib
 import re
+import typing
 
 import links
 import model
@@ -92,9 +93,19 @@ def of(rec):
     return rec.employer_book
 
 
+class Exclusion(typing.NamedTuple):
+    """Why an employer is excluded."""
+
+    by_person: list  # the person's own decisions
+    by_rule: bool  # a finding their rules exclude
+    when_screened: list  # the decisions of a screen, which named no finding
+    labels: list  # the categories in words. Example: "Defence industry (indirect)"
+    findings: list  # {fact, source, checked} of those categories
+
+
 class Book:
     def __init__(self, rec):
-        self.rec, self.env = rec, rec.env
+        self.rec = rec
         self.entries = rec["employer-checks"].setdefault("employers", {})
         self.rules = rules(rec.env)
         self._index()
@@ -102,14 +113,16 @@ class Book:
     # --- which employer a name is ---
 
     def _index(self):
-        self.filed, self.groups, self._found, self._judged = {}, {}, {}, {}
-        self.known = {
-            name: [names.keys(n) for n in (name, *(e.get("aliases") or []))] for name, e in self.entries.items()
-        }
+        """What the entries' names lead to; worked out again after each change."""
+        self._found, self._judged = {}, {}  # {name: what match and judge gave}
+        self.filed = {}  # {a key of a name: the first entry that has it}
+        self.known = {}  # {entry: the keys of its name and its aliases}
+        self.groups = {}  # the same of the entries that cover their units
         for name, entry in self.entries.items():
-            for n in (name, *(entry.get("aliases") or [])):
-                for key in names.filed(n):
-                    self.filed.setdefault(key, name)
+            called = [name, *entry.get("aliases", [])]
+            self.known[name] = [names.keys(n) for n in called]
+            for key in (key for n in called for key in names.filed(n)):
+                self.filed.setdefault(key, name)
             if entry.get("group"):
                 self.groups[name] = self.known[name]
 
@@ -135,12 +148,13 @@ class Book:
         return next(covers, "")
 
     def _possible(self, name):
-        wanted, out = names.keys(name)[0] | names.keys(name)[1], []
-        for entry, pairs in self.known.items():
+        """The entries whose name is only alike: the person is asked."""
+        mine, out = frozenset.union(*names.keys(name)), []
+        for entry, known in self.known.items():
             if any(names.same(name, other) for other in self.entries[entry].get("not_same") or []):
                 continue
-            keys = {k for pair in pairs for side in pair for k in side}
-            if any(_alike(a, b) for a in wanted for b in keys):
+            theirs = {key for whole, bracket in known for key in whole | bracket}
+            if any(_alike(a, b) for a in mine for b in theirs):
                 out.append(entry)
         return sorted(out)[:5]
 
@@ -195,31 +209,31 @@ class Book:
             if settled or category in per or not setting or not counts(check):
                 continue
             level = level_of(check)
-            act = {"undecided": "ask", "none": "not counted"}.get(level) or setting[
-                {"direct": "action"}.get(level, level)
-            ]
-            findings.append({"category": category, "label": setting.get("label", category), "level": level, "act": act,
-                             "fact": check.get("fact", ""), "source": link_in(check["source_url"])})  # fmt: skip
+            findings.append({"category": category, "label": setting.get("label", category), "level": level,
+                             "act": _act(setting, level), "fact": check.get("fact", ""),
+                             "source": link_in(check["source_url"])})  # fmt: skip
             if not whole and self.second_check_due(category, check):
                 due.append(category)
         acts = {f["act"] for f in findings} | {d["verdict"] for d in decided}
-        verdict = "exclude" if "exclude" in acts else "discuss" if "discuss" in acts or due or possible else "allow"
+        if "exclude" in acts:
+            verdict = "exclude"
+        else:
+            verdict = "discuss" if "discuss" in acts or due or possible else "allow"
+        known = decided or any(check["status"] in ("flagged", "clear") for check in checks.values())
         return {"name": name, "match": how, "matched": found, "possible": possible, "verdict": verdict,
                 "decided": decided, "findings": findings, "due": due, "checks": checks,
-                "never_checked": how != "possible" and not decided
-                and not any(k.get("status") in ("flagged", "clear") for k in checks.values())}  # fmt: skip
+                "never_checked": how != "possible" and not known}  # fmt: skip
 
     def excluded(self, name):
         return self.judge(name)["verdict"] == "exclude"
 
     def asks(self, name, act="discuss"):
-        """The findings the person decides on (act="warn": the ones they only want to hear of)."""
+        """The findings the person decides on (act="warn": the ones they only want to hear of); none once they decided
+        on the whole employer."""
         seen = self.judge(name)
-        return (
-            []
-            if any(not d.get("category") for d in seen["decided"])
-            else [f for f in seen["findings"] if f["act"] == act]
-        )
+        if any(not d.get("category") for d in seen["decided"]):
+            return []
+        return [f for f in seen["findings"] if f["act"] == act]
 
     def why(self, name):
         """The verdict's reasons, a line each."""
@@ -238,11 +252,32 @@ class Book:
         seen = self.judge(name)
         no = [d for d in seen["decided"] if d["verdict"] == "exclude"]
         reasons = [f["label"] for f in seen["findings"] if f["act"] == "exclude"]
-        reasons += [
-            self.rules["categories"].get(d["category"], {}).get("label", d["category"]) for d in no if d.get("category")
-        ]
+        reasons += [self.label(d["category"]) for d in no if d.get("category")]
         other = "when screened" if any(d.get("by") == "screen" for d in no) else "your decision"
         return "employer excluded: " + (", ".join(dict.fromkeys(reasons)) or other)
+
+    def label(self, category):
+        """A category in the words of the rules. Example: "Defence industry"."""
+        return self.rules["categories"].get(category, {}).get("label", category)
+
+    def exclusion(self, name):
+        """Why an employer is excluded, as the dashboard tells it: by the categories the person named, else those their
+        rules exclude, else every one with a finding."""
+        seen = self.judge(name)
+        no = [d for d in seen["decided"] if d["verdict"] == "exclude"]
+        by_person = [d for d in no if d.get("by") != "screen"]
+        ruled = [f["category"] for f in seen["findings"] if f["act"] == "exclude"]
+        flagged = [category for category, check in seen["checks"].items() if counts(check)]
+        named = [d["category"] for d in by_person if d.get("category")] or ruled or flagged
+        words = {"indirect": " (indirect)", "undecided": " (level undecided)", "none": " (not a tie by your rules)"}
+        labels, findings = [], []
+        for category in dict.fromkeys(named):
+            check = seen["checks"].get(category, {})
+            labels.append(self.label(category) + words.get(level_of(check), ""))
+            if check:
+                source = link_in(check.get("source_url"))
+                findings.append({"fact": check.get("fact", ""), "source": source, "checked": check["checked"]})
+        return Exclusion(by_person, bool(ruled), [d for d in no if d not in by_person], labels, findings)
 
     # --- the second check: a finding held against the person's own notes ---
 
@@ -253,14 +288,11 @@ class Book:
     def second_check_due(self, category, check):
         """A finding in a category with notes waits for their word: never yet given, or given under other notes."""
         key = self.notes_key(category)
-        if (
-            not key
-            or check.get("status") != "flagged"
-            or check.get("own_level") in OWN_LEVELS
-            and check.get("own_rules") == key
-        ):
+        if not key or check["status"] != "flagged":
             return False
-        return check.get("level") != "undecided" or check.get("own_level") in OWN_LEVELS
+        if check.get("own_level") not in OWN_LEVELS:
+            return check.get("level") != "undecided"
+        return check.get("own_rules") != key
 
     def second_check(self, name, category, level, why=""):
         check = self.checks(name).get(category) or {}
@@ -278,23 +310,16 @@ class Book:
 
     def record(self, name, checks):
         """Results of a check. "unknown" never replaces one; another finding keeps the one before in its history."""
-        entry = self._own(name)
-        held = entry.setdefault("checks", {})
+        held = self._own(name).setdefault("checks", {})
         for category, check in checks.items():
             if category not in self.rules["categories"]:
                 raise SystemExit(f"unknown category {category!r}: one of {', '.join(self.rules['categories'])}")
-            check = {k: v for k, v in check.items() if v not in (None, "")}
-            if check["status"] != "flagged":
-                check.pop("level", None)
-            elif not counts(check):  # a lead
-                check = {k: v for k, v in check.items() if k in ("fact", "source_url", "quick")} | {"status": "unknown"}
-            check.setdefault("checked", model.today())
-            old = held.get(category)
+            check, old = _as_kept(check), held.get(category)
             if old and check["status"] == "unknown":
                 continue
             if old and any(old.get(k) != check.get(k) for k in FOUND):
                 before = {k: v for k, v in old.items() if k != "history"}
-                check["history"] = [*(old.get("history") or []), {**before, "until": model.today()}]
+                check["history"] = [*old.get("history", []), {**before, "until": model.today()}]
             elif old:
                 check = {**{k: old[k] for k in (*OWN, "history") if k in old}, **check}
             held[category] = check
@@ -325,9 +350,11 @@ class Book:
     def alias(self, saved, other):
         found, how, _ = self.match(saved)
         owner, whose, _ = self.match(other)
-        if how != "exact" or whose == "exact" and owner != found:
-            raise SystemExit(f"{saved!r} is no saved employer" if how != "exact" else f"{other!r} is {owner!r} already")
-        self.entries[found]["aliases"] = [*(self.entries[found].get("aliases") or []), other]
+        if how != "exact":
+            raise SystemExit(f"{saved!r} is no saved employer")
+        if whose == "exact" and owner != found:
+            raise SystemExit(f"{other!r} is {owner!r} already")
+        self.entries[found].setdefault("aliases", []).append(other)
         self._index()
 
     def apart(self, one, other):
@@ -352,10 +379,13 @@ class Book:
             limit = entry.get("limit") or {}
             if not limit or not names.same(entry_name, name):
                 continue
-            days = datetime.timedelta(limit.get("days") or 36500)
-            since = (datetime.date.today() - days).isoformat()
-            jobs = [j for j in self.rec.all.values() if model.is_sent(j) and names.same(j["employer"], entry_name)]
-            sent = sum(j["applied"] >= since for j in jobs)
+            since = ""
+            if limit.get("days"):
+                since = (datetime.date.today() - datetime.timedelta(limit["days"])).isoformat()
+            sent = 0
+            for job in self.rec.all.values():
+                if model.is_sent(job) and job["applied"] >= since and names.same(job["employer"], entry_name):
+                    sent += 1
             if sent >= limit["max"]:
                 return f"{entry_name}: {sent} of {limit['max']} applications sent (its limit)"
         return ""
@@ -368,69 +398,38 @@ class Book:
                 out.setdefault(job["employer"], []).append(job_id)
         return out
 
-    def exclusions(self):
-        """One row for each employer that is excluded, or was when a job of it came up, for the dashboard."""
-        rows = {
-            name: {"names": [name], "jobs": [], "left": False, "note": ""}
-            for name in self.entries
-            if self.excluded(name)
-        }
-        for job_id, job in self.rec.all.items():
-            outcome = model.holder(self.rec.all, job_id).get("outcome") or {}
-            left = outcome.get("kind") == "declined" and outcome.get("why") == "ethics"
-            if job["status"] != "excluded" and not left:
-                continue
-            row = rows.setdefault(self.match(job["employer"])[0] or job["employer"],
-                                  {"names": [], "jobs": [], "left": False, "note": ""})  # fmt: skip
-            row["names"] = list(dict.fromkeys([*row["names"], job["employer"]]))
-            row["jobs"].append(job["title"])
-            row["left"] |= left
-            row["note"] = (
-                row["note"] or outcome.get("reason") or job.get("note", "").removeprefix("employer excluded: ")
-            )
-        out = [self._exclusion(name, row) for name, row in rows.items()]
-        return sorted(out, key=lambda r: (r["how"] != "Withdrawn", r["employer"].lower()))
-
-    def _exclusion(self, name, row):
-        seen, checks = self.judge(name), self.checks(name)
-        flagged = [c for c, k in checks.items() if counts(k)]
-        no = [d for d in seen["decided"] if d["verdict"] == "exclude"]
-        ruled = [f["category"] for f in seen["findings"] if f["act"] == "exclude"]
-        person = [d for d in no if d.get("by") != "screen"]
-        by = "your decision" if person else "your rules" if ruled else "when screened"
-        named = [d["category"] for d in person if d.get("category")] or ruled or flagged
-        found = [(c, checks[c]) for c in dict.fromkeys(named) if c in checks]
-        words = {"indirect": " (indirect)", "undecided": " (level undecided)", "none": " (not a tie by your rules)"}
-        labels = [(self.rules["categories"].get(c) or {}).get("label", c) for c in dict.fromkeys(named)]
-        levels = [words.get(level_of(checks.get(c, {})), "") for c in dict.fromkeys(named)]
-        more = f" and {len(row['jobs']) - 5} more" if len(row["jobs"]) > 5 else ""
-        facts = " · ".join(k["fact"] for _, k in found if k.get("fact"))
-        dates = [d["date"] for d in person] or [k.get("checked", "") for _, k in found] or [d["date"] for d in no]
-        return {
-            "id": name,
-            "employer": name + (" and its group" if self.entries.get(name, {}).get("group") else ""),
-            "how": "Withdrawn" if row["left"] else "Excluded",
-            "by": by,
-            "why": "; ".join(a + b for a, b in zip(labels, levels, strict=True))
-            or "by your rules when the job was screened",
-            "fact": facts or row["note"] or "No finding recorded yet: Claude checks it at the next run.",
-            "source": next((link_in(k["source_url"]) for _, k in found if k.get("source_url")), ""),
-            "since": max(dates, default=""),
-            "jobs": "; ".join(row["jobs"][:5]) + more,
-            "n": len(row["jobs"]),
-            "names": row["names"] or [name],
-        }
-
     def owns_site(self, site):
         """Whether a sign-in belongs to one excluded employer alone: "Workday · Acme" does, "Greenhouse" is
         everybody's."""
+        if "·" in site:
+            return self.excluded(site.split("·")[-1].strip())
         shared = links.BOARD.search(site) or links.PER_EMPLOYER.fullmatch(site) or links.platform_key(site) != "other"
-        name = site.split("·")[-1].strip() if "·" in site else "" if shared else site
-        return bool(name) and self.excluded(name)
+        return not shared and self.excluded(site)
+
+
+def _as_kept(check):
+    """A check's result as the entry keeps it: a finding with no level or no source is a lead, its status unknown."""
+    check = {k: v for k, v in check.items() if v not in (None, "")}
+    if check["status"] == "flagged" and not counts(check):
+        check = {**{k: v for k, v in check.items() if k in ("fact", "source_url", "quick")}, "status": "unknown"}
+    elif check["status"] != "flagged":
+        check.pop("level", None)
+    return {"checked": model.today(), **check}
+
+
+def _act(setting, level):
+    """What a finding of this level does by the person's rules."""
+    if level == "undecided":
+        return "ask"
+    if level == "none":
+        return "not counted"
+    return setting["action" if level == "direct" else "indirect"]
 
 
 def _alike(one, two):
-    if one == two or set(one.split()) <= set(two.split()) or set(two.split()) <= set(one.split()):
+    """Whether two names may be one employer's: the words of one are in the other, or they are nearly the same."""
+    mine, theirs = set(one.split()), set(two.split())
+    if mine <= theirs or theirs <= mine:
         return True
     ratio = difflib.SequenceMatcher(None, one, two, autojunk=False)
     return ratio.real_quick_ratio() >= ALIKE and ratio.quick_ratio() >= ALIKE and ratio.ratio() >= ALIKE

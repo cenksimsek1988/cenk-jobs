@@ -19,33 +19,39 @@ LEGAL = set(
 BOARD = re.compile(r"\s*\((greenhouse|lever|ashby|smartrecruiters|workable|linkedin)\)\s*$", re.I)
 
 
+def _is_sign(char):
+    """Example: the trade mark sign, a superscript."""
+    return unicodedata.category(char).startswith("S") or unicodedata.decomposition(char).startswith("<super>")
+
+
 def words(text):
     """A text as plain words. A sign goes first: folding would make letters of it ("Acme" + trade mark: "acmetm")."""
-    text = "".join(
-        " " if unicodedata.category(c).startswith("S") or unicodedata.decomposition(c).startswith("<super>") else c
-        for c in str(text)
-    )
+    text = "".join(" " if _is_sign(char) else char for char in str(text))
     return " ".join(re.sub(r"[\W_]+", " ", jsenv.fold(text).lower().replace(".", "")).split())
 
 
 def _cut(text):
-    """Words without the legal forms at their end: "acme holding gmbh" is "acme"."""
-    out = text.split()
+    """The words of a text without the legal forms at their end: "Acme Holding GmbH" is "acme"."""
+    out = words(text).split()
     while out and out[-1] in LEGAL:
         out.pop()
     return " ".join(out)
 
 
+def _joined(parts, cut):
+    return " ".join(filter(None, map(cut, parts)))
+
+
 def _keys(name):
     whole = set()
-    for parts in (re.split(r"[()]", name), [re.sub(r"\([^)]*\)", " ", name)]):
-        key = " ".join(filter(None, (_cut(words(p)) for p in parts)))
+    for parts in (re.split(r"[()]", name), [re.sub(r"\([^)]*\)", " ", name)]):  # with the brackets, without them
+        key = _joined(parts, _cut)
         if len(key) < 2:  # "A Co" keeps its legal form
-            key = " ".join(filter(None, map(words, parts)))
+            key = _joined(parts, words)
         if len(key) >= 2:
             whole.add(key)
-    bracket = {k for k in (_cut(words(p)) for p in re.findall(r"\(([^)]*)\)", name)) if len(k) >= 2} - whole
-    if not whole and not bracket and name.strip():
+    bracket = {key for key in map(_cut, re.findall(r"\(([^)]*)\)", name)) if len(key) >= 2} - whole
+    if not whole and not bracket and name.strip():  # nothing but signs, or one letter
         whole.add(" ".join(jsenv.plain(name).split()))
     return whole, bracket
 
@@ -56,18 +62,14 @@ def keys(name):
     name = BOARD.sub("", str(name or ""))
     whole, bracket = _keys(name)
     if re.search("[ßẞ]", name):  # both spellings, "ss" too
-        more = _keys(re.sub("[ßẞ]", "ss", name))
-        whole, bracket = whole | more[0], bracket | more[1]
+        more_whole, more_bracket = _keys(re.sub("[ßẞ]", "ss", name))
+        whole, bracket = whole | more_whole, bracket | more_bracket
     return frozenset(whole), frozenset(bracket)
 
 
-def meet(one, two):
-    """Whether two pairs of keys are one employer."""
-    return bool(one[0] & (two[0] | two[1]) or one[1] & two[0])
-
-
 def same(one, two):
-    return meet(keys(one), keys(two))
+    (whole, bracket), (other_whole, other_bracket) = keys(one), keys(two)
+    return bool(whole & (other_whole | other_bracket) or bracket & other_whole)
 
 
 def covers(group, unit):

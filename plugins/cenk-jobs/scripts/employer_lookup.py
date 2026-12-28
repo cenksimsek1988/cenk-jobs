@@ -88,29 +88,34 @@ def item_of(name):
     ids = [hit["title"] for hit in hits.get("query", {}).get("search", [])]
     if not ids:
         return None
-    items = ask(action="wbgetentities", ids="|".join(ids), props="labels|descriptions|claims", languages="en")[
-        "entities"
-    ]
+    items = entities(ids, "labels|descriptions|claims")
     exact = [i for i in ids if plain(label(items.get(i, {}))) == base]
-    starts = [i for i in ids if f"{names.words(label(items.get(i, {})))} ".startswith(base + " ")]
-    pick = exact or starts
-    if len(pick) != 1:  # two of one name decide nothing
+    fits = exact or [i for i in ids if f"{names.words(label(items.get(i, {})))} ".startswith(base + " ")]
+    if len(fits) != 1:  # two of one name decide nothing
         return None
-    item = items[pick[0]]
+    item = items[fits[0]]
+    refs = {key: [value["id"] for value in values_of(item, claim)] for key, claim in CLAIMS.items()}
+    named = entities(sorted({i for held in refs.values() for i in held})[:50], "labels")
+    return {
+        "id": fits[0],
+        "label": label(item),
+        "description": (item.get("descriptions", {}).get("en") or {}).get("value", ""),
+        "website": values_of(item, "P856"),
+        "exact": bool(exact),
+        **{key: [label(named.get(i, {})) or i for i in held] for key, held in refs.items()},
+    }
 
-    def values(claim):
-        snaks = [c.get("mainsnak", {}).get("datavalue") for c in item.get("claims", {}).get(claim, [])]
-        return [snak["value"] for snak in snaks if snak]
 
-    refs = {key: [value["id"] for value in values(claim)] for key, claim in CLAIMS.items()}
-    wanted = sorted({i for held in refs.values() for i in held})[:50]
-    said = (
-        ask(action="wbgetentities", ids="|".join(wanted), props="labels", languages="en")["entities"] if wanted else {}
-    )
-    facts = {key: [label(said.get(i, {})) or i for i in held] for key, held in refs.items()}
-    description = (item.get("descriptions", {}).get("en") or {}).get("value", "")
-    return {"id": pick[0], "label": label(item), "description": description, "website": values("P856"),
-            "exact": bool(exact), **facts}  # fmt: skip
+def entities(ids, props):
+    """{id: item} of Wikidata items."""
+    if not ids:
+        return {}
+    return ask(action="wbgetentities", ids="|".join(ids), props=props, languages="en")["entities"]
+
+
+def values_of(item, claim):
+    found = [c.get("mainsnak", {}).get("datavalue") for c in item.get("claims", {}).get(claim, [])]
+    return [value["value"] for value in found if value]
 
 
 def confirmed(websites, signs):
@@ -138,33 +143,46 @@ def judge(book, name, item, signs):
     """(verdict, why, the findings to keep) of what Wikidata said."""
     if not item:
         return "undecided", "no one Wikidata item fits the name", {}
-    source, found = f"https://www.wikidata.org/wiki/{item['id']}", {}
+    found = ties(book, item)  # {category: fact}
+    # A word in the free description ("software for arms registries") is a lead, never a finding.
+    lead = "defence" not in found and DEFENCE.search(item["description"])
+    said = "; ".join(f"{category}: {fact}" for category, fact in found.items()) or "nothing that touches a rule"
+    why = f"Wikidata ({item['label']}): {said}"
+    if lead:
+        why += f"; its description: {item['description'][:120]}"
+    why = why[:300]
+    if not item["exact"] or not confirmed(item["website"], signs):
+        return "undecided", f"not certain it is the same employer: {why}"[:300], {}
+    source = f"https://www.wikidata.org/wiki/{item['id']}"
+    checks = {
+        category: {"status": "flagged", "level": "direct", "source_url": source,
+                   "fact": f"Wikidata ({item['label']}): {fact}"}
+        for category, fact in found.items()
+    }  # fmt: skip
+    if any(book.rules["categories"][category]["action"] == "exclude" for category in found):
+        return "exclude", why, checks
+    if lead:
+        return "undecided", why, checks
+    if any(book.notes_key(category) for category in found):
+        return "undecided", why + "; the person's notes decide", checks
+    return "go on", why, checks
+
+
+def ties(book, item):
+    """{category: fact} of an item's industry and countries that touch the person's rules."""
+    found = {}
     industry = [x for x in item["industry"] if DEFENCE.search(x)]
     if industry and "defence" in book.rules["categories"]:
         found["defence"] = "; ".join(industry)
     for category, setting in book.rules["categories"].items():
         state = state_name(setting.get("state"))
-        ties = [f"headquartered in {s}" for s in item["country"] if state and state_name(s) == state]
-        ties += [f"founded in {s}" for s in item["origin"] if state and state_name(s) == state]
-        if ties:
-            found[category] = "; ".join(ties)
-    said = "; ".join(f"{c}: {fact}" for c, fact in found.items()) or "nothing that touches a rule"
-    # A word in the free description ("software for arms registries") is a lead, never a finding.
-    lead = (
-        f"; its description: {item['description'][:120]}"
-        if not industry and DEFENCE.search(item["description"])
-        else ""
-    )
-    why = f"Wikidata ({item['label']}): {said}{lead}"[:300]
-    if not item["exact"] or not confirmed(item["website"], signs):
-        return "undecided", f"not certain it is the same employer: {why}"[:300], {}
-    flag = {"status": "flagged", "level": "direct", "source_url": source}
-    checks = {c: {**flag, "fact": f"Wikidata ({item['label']}): {fact}"} for c, fact in found.items()}
-    if any(book.rules["categories"][c]["action"] == "exclude" for c in found):
-        return "exclude", why, checks
-    if lead or any(book.notes_key(c) for c in found):
-        return "undecided", why + "; the person's notes decide" * (not lead), checks
-    return "go on", why, checks
+        if not state:
+            continue
+        facts = [f"headquartered in {s}" for s in item["country"] if state_name(s) == state]
+        facts += [f"founded in {s}" for s in item["origin"] if state_name(s) == state]
+        if facts:
+            found[category] = "; ".join(facts)
+    return found
 
 
 def signs_of(company):
@@ -190,6 +208,26 @@ def look(book, name, signs, cache):
     return judge(book, name, cache[name]["item"], signs + "\n" + cache[name].get("site", ""))
 
 
+def look_all(book, signs, cache):
+    """{name: (verdict, why, findings)}, each printed as it comes. signs: {name: what is known of it}."""
+    out, queue, pauses = {}, list(signs), 0
+    while queue:
+        name = queue.pop(0)
+        try:
+            out[name] = look(book, name, signs[name], cache)
+        except Throttled as fault:
+            pauses += 1
+            if pauses <= PAUSES:
+                time.sleep(PAUSE)
+                queue.append(name)
+                continue
+            out[name] = "undecided", f"not looked up: {fault}", {}
+        except (OSError, ValueError, KeyError) as fault:
+            out[name] = "undecided", f"not looked up: {type(fault).__name__} {fault}"[:200], {}
+        print(f"{name} | {out[name][0]} | {out[name][1]}")
+    return out
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("names", nargs="*")
@@ -206,33 +244,19 @@ def main(argv):
         parser.error("give names or --file <search file>; --site goes with one name")
     cache_file = os.path.join(store.folder(env), "public-lookup.json")
     cache = store.read_json(cache_file) or {}
-    book, out, findings, queue, pauses = employers.of(store.read(env)), {}, {}, list(signs), 0
-    while queue:
-        name = queue.pop(0)
-        try:
-            verdict, why, checks = look(book, name, signs[name], cache)
-        except Throttled as fault:
-            pauses += 1
-            if pauses <= PAUSES:
-                time.sleep(PAUSE)
-                queue.append(name)
-                continue
-            verdict, why, checks = "undecided", f"not looked up: {fault}", {}
-        except (OSError, ValueError, KeyError) as fault:
-            verdict, why, checks = "undecided", f"not looked up: {type(fault).__name__} {fault}"[:200], {}
-        out[name], findings[name] = {"verdict": verdict, "why": why}, checks
-        if a.site and name in cache:
-            cache[name]["site"] = a.site
-        print(f"{name} | {verdict} | {why}")
+    found = look_all(employers.of(store.read(env)), signs, cache)
+    if a.site and a.names[0] in cache:
+        cache[a.names[0]]["site"] = a.site
     if a.record:
         with store.edit(env) as rec:
-            for name, checks in findings.items():
+            for name, (_, _, checks) in found.items():
                 if checks:
                     employers.of(rec).record(name, checks)
             store.write_file(cache_file, store.to_text(cache))
     if a.out:
-        store.write_file(a.out, store.to_text(out))
-    print(f"{len(out)} employers looked up")
+        rows = {name: {"verdict": verdict, "why": why} for name, (verdict, why, _) in found.items()}
+        store.write_file(a.out, store.to_text(rows))
+    print(f"{len(found)} employers looked up")
 
 
 if __name__ == "__main__":

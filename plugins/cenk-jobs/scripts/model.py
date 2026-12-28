@@ -76,13 +76,7 @@ TEXTS = (
 LISTS = ("history", "todo", "steps", "outcomes_before", "needs", "other_urls")
 OBJECTS = ("found", "waits_on", "outcome", "receipt", "prep", "stage_answers", "imported")
 FLAGS = ("accepted", "prep_in_drive")  # accepted: the employer went on, with no step known
-KEYS = {
-    *LINKS,
-    *TEXTS,
-    *LISTS,
-    *OBJECTS,
-    *FLAGS,
-}
+KEYS = {*LINKS, *TEXTS, *LISTS, *OBJECTS, *FLAGS}
 
 # The longest text a note may be. A plan over it is refused; what already happened is cut, never refused.
 CAPS = {
@@ -117,10 +111,12 @@ def id_fault(job_id, others=()):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,59}", str(job_id)) or str(job_id).lower() in WINDOWS_NAMES:
         return f"{job_id!r} is no job id: letters, digits, - and _ only"
     twin = next((i for i in others if i.lower() == job_id.lower()), "")
-    return f"{job_id} is there already" + (f" as {twin}" if twin != job_id else "") if twin else ""
+    if not twin:
+        return ""
+    return f"{job_id} is there already" + (f" as {twin}" if twin != job_id else "")
 
 
-def fault(job_id, job):
+def fault(job):
     """What is wrong with a job, in one line; "" when it can be written."""
     if not isinstance(job, dict):
         return "it is no object"
@@ -183,26 +179,29 @@ def step_end(step):
     return next((word for key, word in STEP_ENDS.items() if step.get(key)), "")
 
 
+STEP_WORDS = (  # the first that fits a step's name is its kind
+    ("ai-interview", r"ai interview"),
+    ("offer", r"offers?"),
+    ("test", r"tests?|assessments?|questionnaires?"),
+    ("task", r"tasks?|assignments?|forms?|challenges?|take-home|video interview"),
+    ("interview", r"interviews?"),
+    ("call", r"calls?|phone|screen(?:ing)?|chat"),
+    ("task", r"requests?|requested|cvs?|documents?|references"),
+)
+
+
 def step_kind(name):
     """The kind of a step by its name. Example: "Take-home task" is a task, "Tech interview" an interview."""
-    kinds = (
-        ("ai-interview", r"ai interview"),
-        ("offer", r"offers?"),
-        ("test", r"tests?|assessments?|questionnaires?"),
-        ("task", r"tasks?|assignments?|forms?|challenges?|take-home|video interview"),
-        ("interview", r"interviews?"),
-        ("call", r"calls?|phone|screen(?:ing)?|chat"),
-        ("task", r"requests?|requested|cvs?|documents?|references"),
-    )
-    return next((kind for kind, words in kinds if re.search(rf"(?i)\b(?:{words})\b", str(name or ""))), "other")
+    return next((kind for kind, words in STEP_WORDS if re.search(rf"(?i)\b(?:{words})\b", name)), "other")
 
 
 def process(jobs, job_id):
     """The jobs of one hiring process, the one that holds its steps first. Two postings of one opening share it: the
     second names the first in process_of."""
-    owner = (jobs.get(job_id) or {}).get("process_of") or job_id
-    owner = owner if owner in jobs else job_id
-    return [owner, *(i for i, job in jobs.items() if job.get("process_of") == owner and i != owner)]
+    owner = (jobs.get(job_id) or {}).get("process_of", job_id)
+    if owner not in jobs:
+        owner = job_id
+    return [owner, *(i for i, job in jobs.items() if job.get("process_of") == owner)]
 
 
 def holder(jobs, job_id):
@@ -217,11 +216,10 @@ def answered(job):
 
 def last_word(jobs, job_id):
     """The day a process was last heard of: the newest sending or receipt of its jobs."""
-    group = [jobs[i] for i in process(jobs, job_id) if i in jobs]
-    days = [str(j.get("applied") or "") for j in group] + [
-        str((j.get("receipt") or {}).get("date") or "") for j in group
-    ]
-    return max((d for d in days if is_day(d)), default="")
+    days = []
+    for job in (jobs[i] for i in process(jobs, job_id)):
+        days += [job.get("applied", ""), (job.get("receipt") or {}).get("date", "")]
+    return max(days)
 
 
 def stage(jobs, job_id, day=None):
@@ -235,10 +233,7 @@ def stage(jobs, job_id, day=None):
         return "approved"
     if not is_sent(job):
         return ""
-    word = last_word(jobs, job_id)
-    if not word:
-        return "pending"
-    waited = datetime.date.fromisoformat(day or today()) - datetime.date.fromisoformat(word)
+    waited = datetime.date.fromisoformat(day or today()) - datetime.date.fromisoformat(last_word(jobs, job_id))
     return "no-answer" if waited.days > NO_ANSWER_DAYS else "pending"
 
 
@@ -246,8 +241,8 @@ def over(jobs, job_id):
     """(how, day) of a job that is over, before or after its sending; ("", "") for one that is not."""
     job = jobs.get(job_id) or {}
     if is_ended(job):
-        days = [str(h.get("date") or "") for h in job.get("history") or [] if h.get("status") == job["status"]]
-        return job["status"], max((d for d in days if is_day(d)), default="")
+        days = [row.get("date", "") for row in job.get("history") or [] if row.get("status") == job["status"]]
+        return job["status"], max(days, default="")
     outcome = holder(jobs, job_id).get("outcome")
     return (outcome["kind"], outcome["date"]) if outcome else ("", "")
 
@@ -265,25 +260,27 @@ def waited_from(job):
 
 def found_day(job):
     """The day a job came into the records: its history's first day, else the day it was sent, else the posting's."""
-    days = sorted(
-        str(h.get("date") or "")[:10] for h in job.get("history") or [] if is_day(str(h.get("date") or "")[:10])
-    )
-    return days[0] if days else str(job.get("applied") or job.get("posted") or "")[:10]
+    days = [row["date"] for row in job.get("history") or [] if row.get("date")]
+    return min(days)[:10] if days else (job.get("applied") or job.get("posted") or "")[:10]
 
 
 def closes(todo, job):
     """What takes a to-do out by itself (CLOSES): its own word, else what its kind means."""
-    if CLOSES.fullmatch(str(todo.get("closes") or "")):
+    if todo.get("closes"):
         return todo["closes"]
-    if todo.get("text") == FULL_CHECK:
+    if todo["text"] == FULL_CHECK:
         return "check"
-    if re.fullmatch(CALENDAR.format(n=r"\d+"), str(todo.get("text") or "")):
+    if re.fullmatch(CALENDAR.format(n=r"\d+"), todo["text"]):
         return "event"
     if todo.get("question"):
         return f"question:{todo['question']}"
-    if todo.get("kind") == "click" and todo.get("login"):
+    if todo["kind"] == "click" and todo.get("login"):
         return f"login:{todo['login']}"
-    return {"waiting": "answer", "working": "hand"}.get(todo.get("kind"), "step" if is_sent(job) else "status")
+    if todo["kind"] == "waiting":
+        return "answer"
+    if todo["kind"] == "working":
+        return "hand"
+    return "step" if is_sent(job) else "status"
 
 
 # --- the posting's end ---
@@ -313,10 +310,10 @@ def ends_at(job):
 
 def ends_text(end, now):
     """An end in words. Example: "today 20:00", "tomorrow", "2026-12-07 20:00"."""
-    at, timed = end
+    at, has_hour = end
     days = (at.date() - now.astimezone().date()).days
     word = {0: "today", 1: "tomorrow"}.get(days, at.date().isoformat())
-    return f"{word} {at:%H:%M}" if timed else word
+    return f"{word} {at:%H:%M}" if has_hour else word
 
 
 SIGN_IN = re.compile(
@@ -326,7 +323,7 @@ SIGN_IN = re.compile(
 
 def sign_in_todo(todo):
     """Whether a to-do asks the person to sign in. Example: "Sign in to Acme's portal", never "Click confirm"."""
-    return todo.get("kind") == "click" and bool(SIGN_IN.search(str(todo.get("text") or "")))
+    return todo["kind"] == "click" and bool(SIGN_IN.search(todo["text"]))
 
 
 # --- texts ---
@@ -338,11 +335,10 @@ def shorten(text, cap):
     text = str(text or "")
     if len(text) <= cap:
         return text
-    head = text[: cap - 3]
-    words = head.split(" ") if text[cap - 3] == " " else head.split(" ")[:-1]
-    while words and (not words[-1].rstrip(" ,;:-") or words[-1].rstrip(" ,;:-")[-1].isdigit() or "://" in words[-1]):
+    words = text[: cap - 3 + 1].split(" ")[:-1]  # one character more: a word that just fits stays
+    while words and re.search(r"\d[ ,;:-]*$|://|^[ ,;:-]*$", words[-1]):
         words.pop()
-    return (" ".join(words).rstrip(" ,;:-") or head) + "..."
+    return (" ".join(words).rstrip(" ,;:-") or text[: cap - 3]) + "..."
 
 
 # --- a fit check's words ---
@@ -385,12 +381,13 @@ def open_needs(prep):
 
 def fit_reason(text):
     """(code, detail) of a fit check's skip. Example: "a hard gap: a work permit" is ("fit-hard", "")."""
-    text = re.sub(r"^fit:\s*", "", str(text or "").strip())
+    text = str(text or "").strip().removeprefix("fit:").lstrip()
     if text.startswith("a hard gap"):
         return "fit-hard", ""
     if text.startswith("not a high fit (APPLY_FITS=high)"):
         return "fit-cut-apply-fits", "APPLY_FITS"
-    cut = re.match(r"(long-shot|weak): \d+ soft gap", text)
-    return (
-        ("fit-cut-long-shots", "LONG_SHOTS_PER_DAY" if cut[1] == "long-shot" else "weak") if cut else ("fit-skip", "")
-    )
+    if re.match(r"long-shot: \d+ soft gap", text):
+        return "fit-cut-long-shots", "LONG_SHOTS_PER_DAY"
+    if re.match(r"weak: \d+ soft gap", text):
+        return "fit-cut-long-shots", "weak"
+    return "fit-skip", ""
