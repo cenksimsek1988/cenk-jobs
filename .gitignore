@@ -38,3 +38,6 @@ dist/
 
 # The made-up person of the evals is no one's record.
 !evals/**
+
+# This computer's own Claude Code settings.
+.claude/*.local.json
