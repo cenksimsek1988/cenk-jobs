@@ -676,6 +676,7 @@ const cascadeRun = async () => {
   // 0.119.2: a posting the fitscore gate left out (p.gate, workflow_args.py, FITSCORE_GATE=on) goes to no stage; it is
   // one of the drops (stage gate, its reason and gaps), which track.py sync records skipped.
   // 0.125.0: the vector gate's (p.gate_by 'vector gate', VECTOR_GATE=on) the same, under its own name.
+  // 0.126.0: an ad stop's (p.gate_by 'ad stop', AD_STOPS or AD_CODE_STOP=on) too.
   const rest = all.filter(p => !p.person && !p.gate)
   // A posting that waited with its answers (p.answers, from its job's stage_answers): no sift again; with its gaps
   // too, no requirements call again (reused). A LinkedIn reader's fit (answers.reader_fit, 0.97.0) comes with answers

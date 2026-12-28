@@ -132,7 +132,9 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
    and the sync records it skipped, `(fitscore gate)` in its note; the line goes into the run report as printed:
    `left out by the fitscore gate (FITSCORE_GATE=on): 3 of 40 new postings`. With `VECTOR_GATE=on` (0.125.0) the
    same for an ad `vectors.py` finds like the ones the person lacked, `(vector gate)`: `left out by the vector gate
-   (VECTOR_GATE=on): 5 of 40 new postings`; a line that it is off this run goes into the report too. The funnel: the
+   (VECTOR_GATE=on): 5 of 40 new postings`; a line that it is off this run goes into the report too. With
+   `AD_STOPS=on` or `AD_CODE_STOP=on` (0.126.0) the same for an ad that meets a rule of `adstops.py`, `(ad stop)`:
+   `left out by the ad stops: 4 of 40 new postings (3 language, 1 pay)`. The funnel: the
    model stages b-model, c-model and d (RULES.md, "The fit check"), then the fit check and the cheap employer check
    (for a company with `quick: true`, from its lookup line) in the order `variants.py order` gives; the full
    employer check only for one with `screen: true`; then the form answers, the letter and the review. Then

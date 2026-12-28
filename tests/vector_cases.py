@@ -140,6 +140,9 @@ def titles():
     assert set(out) == {"Global Sales Manager"} and "Sales Manager" in out["Global Sales Manager"][1], out
     kept = (got.title_own[got.dropped == 0] <= got.title_limit).mean()
     assert kept >= vectors.TITLE_KEEP, kept
+    got.langs, got.work = {"Java": [r"\bjava\b", "i"], "Rust": [r"\bRust\b", ""]}, {"Java"}  # 0.126.0
+    out = got.titles_out(["Global Sales Manager", "Java Sales Manager"])
+    assert set(out) == {"Global Sales Manager"}, out  # one that names a work language is never left out by meaning
     assert vectors.learn_titles(env, ["Pastry Chef", "pastry  chef", "Key Recruiter"], "drop", "sift") == 1
     assert vectors.learn_titles(env, ["Pastry Chef"], "open", "seed") == 1  # the later word wins
     assert vectors.learn_titles(env, ["Pastry Chef"], "drop", "sift") == 0  # the sift never changes a word there

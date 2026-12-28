@@ -79,6 +79,11 @@ week: not known yet."
    after `vectors.py bench` on the person's records keeps more titles than the title rules. `VECTOR_PROBE`, 0 to 50,
    default 5: the percent of its drops the model stages read all the same; `vectors.py probe` says what they found.
    Example: `titles: ... keeps 226 of 230 ...; the title rules keep 123 of 230` -> on.
+   The ad stops (0.126.0): plain rules on the ad's own text, no tokens. `AD_STOPS=off|on`, default off: a spoken
+   language the person does not have, or a stated pay under three quarters of `AD_PAY_MIN` (the person writes that
+   line in job-search.env; it is private and never asked for again or shown). `AD_CODE_STOP=off|on`, default off, a
+   choice of its own: ads that ask programming languages, none of them used at work, so a wanted change of language
+   is lost too. Example: a Java developer open to a first Go role -> `AD_STOPS=on`, `AD_CODE_STOP=off`.
 7. Interview slots: Claude books them and keeps the calendar (about 50k to 80k W an invitation, estimated), or the
    person does and Claude records the date. `CALENDAR=auto|self`, default auto.
 8. Runs: weekdays, some days, weekly or by hand (`SEARCH_DAYS`, `SEARCH_TIME`, through `/cenk-jobs:schedule`).
