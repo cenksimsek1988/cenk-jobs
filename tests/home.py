@@ -14,6 +14,7 @@ ENV = {
     "LETTERS": "asked",
     "ASK_FIRST": "send,free_text",
     "APPLY_FITS": "normal",
+    "CHROME": "no-such-program",  # a real one would open the web
     "LONG_SHOTS_PER_DAY": "0",
     "WORK_LANGUAGES": "Java",
     "DASHBOARD_URL": "",
@@ -235,7 +236,9 @@ def fill(folder):
     _put(folder / "CVs" / "Jane-Doe-CV-Backend.pdf", "%PDF-1.4 made up\n")
     _put(folder / "apply" / "searches.json", text({"version": 1, "searches": SEARCHES}))
     with open(folder / "job-search.env", "a", encoding="utf-8") as f:
-        f.writelines(f"{key}={ENV[key]}\n" for key in ("ROLE_TERMS", "PLACES", "NOT_PLACES", "REMOTE_REGIONS"))
+        f.writelines(
+            f"{key}={ENV[key]}\n" for key in ("ROLE_TERMS", "PLACES", "NOT_PLACES", "REMOTE_REGIONS", "CHROME")
+        )
 
 
 def read(folder, job):

@@ -394,7 +394,6 @@ def test_a_fit_nobody_reviewed_is_never_ready_to_send(home, cli, search, job):
 
 def test_a_letter_is_written_where_the_form_takes_one(home, cli, search, job):
     remark = {**agents.REVIEWED, "letter": "The letter is fine.", "open": ["the start date"]}
-    switch(home, CHROME="no-such-program")
     screening(home, cli, {**on_form(letter_field="yes"), "review": remark}, *search("J1"))
     prep = job("J1")["prep"]
     assert "Kafka" in open(prep["letter_txt"], encoding="utf-8").read()  # a remark never takes a letter's place
