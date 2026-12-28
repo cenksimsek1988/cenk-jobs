@@ -1,0 +1,30 @@
+name: test
+on:
+  push: {branches: [main]}
+  pull_request:
+permissions: {contents: read}
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.13"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: cenksimsek1988/cenk-base
+          ref: a0140ca833a31fe99152876f235c116cedd7a214  # the commit cloud/start.sh uses
+          path: cenk-base
+      - uses: actions/setup-python@v5
+        with: {python-version: "${{ matrix.python }}"}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check . --exclude cenk-base
+      - run: python -m pytest -n auto --durations=10
+        env:
+          CENK_BASE: ${{ github.workspace }}/cenk-base

@@ -1,27 +1,19 @@
-"""A pay figure as it is typed into a form: in another currency at the European Central Bank's reference rate of the
-day, rounded up, and in every case rounded up until its significant part ends in 0 or 5 (paylib.py).
+"""The pay figure a form gets: rounded up to a 0 or a 5, in another currency at the European Central Bank's rate.
 
-    fx.py <amount> <from> <to> --per year|month|day|hour [--on <YYYY-MM>] [--step 100] [--rates <file>]
+    fx.py <amount> <from> <to> --per year|month|day|hour [--on YYYY-MM] [--step 100] [--rates <file>]
 
-Prints one line, which the answer record keeps as the answer's note; the figure after "typed:" is the one the form
-gets. Examples (the arguments -> the line):
+It prints one line; the figure after "typed:" goes into the form. Examples:
     60000 EUR USD --per year  ->  60000 EUR a year = 64872 USD; typed: 65000 USD (ECB 1.0812, 2026-11-19)
     87920 USD USD --per year  ->  87920 USD a year; typed: 90000 USD
-The same currency twice needs no rate and no network. The rates are the ECB's daily reference rates against the euro
-(eurofxref-daily.xml); a pair without the euro goes through it. --rates <file>: that XML saved before (tests, or no
-network); without --on, the newest day it lists. A currency the ECB does not list, or rates not read (no network, no
-such file, no XML): one line, exit 1.
---on <YYYY-MM> (0.99.0): the rate of that month's last day the ECB's history lists (eurofxref-hist.xml, or --rates
-in its shape), for a past salary: a TRY salary loses value fast. A month it does not list: exit 1. --step 100
-(Cenk, 15 Dec 2026): the typed figure rounded up to a multiple of 100 instead of paylib's rule, for a last salary.
-Example (a made-up rate of 48.6 TRY a euro): fx.py 150000 TRY EUR --per month --on 2026-09 --step 100 -> 150000 TRY
-a month = 3087 EUR; typed: 3100 EUR (ECB 0.0206, 2026-09-30)
-The amount is typed for a form, so only a form with one reading is taken (paylib.py reads a posting's own pay text,
-by its own rule): digits alone (60000); a decimal part of one or two digits after "." or ","
-(62.5, 62,50); thousands marks in two groups or more, or with a decimal part after them (1.234.567, 1,234.56,
-60.000,00). One mark followed by exactly three digits (60.000, 1,234, 0.125) can be thousands or decimals: refused,
-exit 2; write it without a thousands mark. Any other text: the usage line, exit 1.
+The same currency twice opens no page. --on: the rate of that month's last day, for a past salary. --step 100: rounded
+up to a hundred instead, for a last salary. --rates: the bank's XML from a file. An amount that reads two ways
+("60.000") is refused with exit 2: write it without a thousands mark.
+
+Rounded up means: the figure in the unit people count that currency in (thousands a year, hundreds a month, tens a
+day), up to the next one that ends in 0 or 5. 87,920 USD a year is 88 thousand, so 90,000.
 """
+
+import argparse
 import math
 import os
 import re
@@ -30,122 +22,135 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import paylib  # noqa: E402
-import cli  # noqa: E402
-import web  # noqa: E402
+import web
 
-if __name__ == "__main__":
-    cli.helped(__doc__, __file__)
-
-ECB = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
-ECB_HISTORY = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.xml"  # every day since 1999, the same shape
-
-
-def rates_in(xml_text, month=""):
-    """({currency: units per euro}, date) of the last day an ECB XML lists, within the month when one is given;
-    ({}, "") when it lists none. The daily XML lists one day, the history every day, newest first. Example: month
-    "2026-09" -> the rates of 2026-09-30, EUR 1; no month -> the newest day's (0.101.0: a history file without --on
-    gave the oldest day's rate)."""
-    root = ET.fromstring(xml_text)
-    best, day = None, ""
-    for el in root.iter():
-        when = el.get("time") if el.tag.endswith("Cube") else None
-        if when and (not month or when[:7] == month) and when > day:
-            best, day = el, when
-    if best is None:
-        return {}, ""
-    rates = {"EUR": 1.0}
-    for el in best:
-        if el.get("currency") and el.get("rate"):
-            rates[el.get("currency").upper()] = float(el.get("rate"))
-    return rates, day
+ECB = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-{}.xml"  # daily, or hist: every day since 1999
+UNIT = {"year": 1000, "month": 100, "day": 10, "hour": 1}
+PERIODS = tuple(UNIT)
+COUNTED_IN = {  # a currency people count in another unit. Example: "220 bin" a month in TRY is thousands
+    "TRY": {"month": 1000},
+    "JPY": {"year": 10000, "month": 10000},
+    "KRW": {"year": 1000000, "month": 10000},
+    "INR": {"year": 100000, "month": 1000},
+    **{currency: {"month": 1000} for currency in ("HUF", "CZK", "SEK", "NOK", "DKK", "RUB")},
+}
 
 
-def option(args, name):
-    """The value after name, removed from args; "" when name is not there."""
-    if name not in args:
-        return ""
-    i = args.index(name)
-    if i + 1 >= len(args):
-        sys.exit(cli.usage(__doc__, __file__))
-    value = args[i + 1]
-    del args[i:i + 2]
-    return value
+def typed(amount, currency, per):
+    """The figure to type. Example: typed(87920, "USD", "year") is 90000."""
+    unit = COUNTED_IN.get(str(currency).upper(), {}).get(per, UNIT[per])
+    counted = math.ceil(round(float(amount) / unit, 6))  # 6700 / 100 is a hair over 67 in floating point
+    return math.ceil(counted / 5) * 5 * unit
+
+
+# --- a pay figure as a text writes it ---
+
+_AMOUNT = re.compile(r"(?<![A-Za-z0-9.,])(\d[\d.,]*)(\s?[kK](?![A-Za-z]))?(?![0-9])")
+_CURRENCY = re.compile(r"(?<![A-Za-z])[A-Z]{3}(?![A-Za-z])")
+_SIGNS = {"€": "EUR", "£": "GBP"}  # a dollar sign names no one currency
+_PERIOD = {
+    "year": r"year|yearly|annual|annually|annum|yr",
+    "month": r"month|monthly",
+    "day": r"day|daily",
+    "hour": r"hour|hourly|hr",
+}
+
+
+def _number(text):
+    """Example: "75000", "75,000" and "75.000" are 75000, "62.50" is 62.5; None for a text with no one reading."""
+    text = text.rstrip(".,")
+    if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", text):  # an ad's groups of three are thousands
+        return float(re.sub(r"[.,]", "", text))
+    return float(text.replace(",", ".")) if re.fullmatch(r"\d+(?:[.,]\d{1,2})?", text) else None
+
+
+def figure(text):
+    """(amount, currency, period) of a text that holds exactly one of each, else None: nothing is guessed.
+    Example: "75000 EUR gross a year" is (75000.0, "EUR", "year"); "70-80k EUR a year" is None."""
+    text = str(text or "")
+    amounts = _AMOUNT.findall(text)
+    currencies = set(_CURRENCY.findall(text)) | {code for sign, code in _SIGNS.items() if sign in text}
+    periods = [per for per, words in _PERIOD.items() if re.search(rf"(?i)(?<![A-Za-z])(?:{words})(?![A-Za-z])", text)]
+    if not len(amounts) == len(currencies) == len(periods) == 1:
+        return None
+    amount = _number(amounts[0][0])
+    return (amount * (1000 if amounts[0][1] else 1), currencies.pop(), periods[0]) if amount else None
+
+
+def typed_of(text):
+    """The figure to type for a pay figure's text, None when figure() reads none."""
+    read = figure(text)
+    return typed(*read) if read else None
+
+
+# --- the command ---
 
 
 def amount_of(text):
-    """The amount, from a form with one reading only (see the module doc); "two" for one mark and three digits, which
-    reads as thousands or as decimals; None for any other text. Example: "1,234.56" -> 1234.56."""
-    # [0-9], not \d: an Arabic-Indic or full-width digit is no amount a form takes.
-    if re.fullmatch(r"[0-9]+", text):
-        return float(text)
-    if re.fullmatch(r"[0-9]+[.,][0-9]{1,2}", text):
+    """The amount to convert, or an exit: here a figure is typed for the person, so it must have one reading."""
+    if re.fullmatch(r"[0-9]+(?:[.,][0-9]{1,2})?", text):
         return float(text.replace(",", "."))
     if re.fullmatch(r"[0-9]+[.,][0-9]{3}", text):
-        return "two"
-    found = re.fullmatch(r"([0-9]{1,3})((?:([.,])[0-9]{3})+)(?:([.,])([0-9]{1,2}))?", text)
-    if not found or (found.group(4) is None and found.group(2).count(found.group(3)) < 2) \
-            or found.group(4) == found.group(3) or len(set(re.findall(r"[.,]", found.group(2)))) != 1:
-        return None
-    whole = found.group(1) + re.sub(r"[.,]", "", found.group(2))
-    return float(whole + "." + found.group(5)) if found.group(4) else float(whole)
-
-
-def main():
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", errors="replace")
-    args = sys.argv[1:]
-    path, per = option(args, "--rates"), option(args, "--per").lower()
-    month, step = option(args, "--on"), option(args, "--step")
-    if month and not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])", month):
-        sys.exit(f"--on takes a month, YYYY-MM: got {month!r}")
-    if step and step != "100":
-        sys.exit(f"--step takes 100: got {step!r}")
-
-    def typed(figure, currency):
-        return math.ceil(figure / 100) * 100 if step else paylib.typed(figure, currency, per)
-    # The workflow hands over a JSON number; a posting's own text may come too. Only a form with one reading is read.
-    amount = amount_of(args[0]) if len(args) == 3 else None
-    if amount == "two":
-        print(f"fx: {args[0]} can be {int(args[0].replace('.', '').replace(',', ''))} or "
-              f"{float(args[0].replace(',', '.')):g}: write it without a thousands mark", file=sys.stderr)
+        print(f"fx: {text} reads two ways: write it without a thousands mark", file=sys.stderr)
         sys.exit(2)
-    if amount is None:
-        sys.exit(cli.usage(__doc__, __file__))
-    if per not in paylib.PERIODS:
-        sys.exit(f"--per {'|'.join(paylib.PERIODS)}: the typed figure's rounding depends on it (0.46.5)\n"
-                 + cli.usage(__doc__, __file__))
-    src, dst = args[1].upper(), args[2].upper()
-    if src == dst:
-        print(f"{args[0]} {src} a {per}; typed: {typed(amount, dst)} {dst}")
-        return
+    grouped = re.fullmatch(r"[0-9]{1,3}(?:([.,])[0-9]{3})(?:\1[0-9]{3})*(?:(?!\1)[.,]([0-9]{1,2}))?", text)
+    if not grouped:
+        sys.exit(f"fx: {text[:40]!r} is no amount")
+    cents = grouped[2] or ""
+    whole = re.sub(r"[.,]", "", text[: len(text) - len(cents) - 1] if cents else text)
+    return float(f"{whole}.{cents or 0}")
+
+
+def rates_in(xml_text, month=""):
+    """({currency: units a euro}, day) of the newest day the bank's XML lists, of that month when one is given."""
+    days = [el for el in ET.fromstring(xml_text).iter() if el.get("time", "").startswith(month) and el.get("time")]
+    if not days:
+        return {}, ""
+    newest = max(days, key=lambda el: el.get("time"))
+    return {"EUR": 1.0, **{el.get("currency"): float(el.get("rate")) for el in newest}}, newest.get("time")
+
+
+def rates(file, month):
+    where = file or ECB.format("hist" if month else "daily")
     try:
-        if path:
-            with open(path, encoding="utf-8-sig") as fh:
-                text = fh.read()
-        else:
-            req = urllib.request.Request(ECB_HISTORY if month else ECB, headers={"User-Agent": "cenk-jobs fx"})
-            with web.urlopen(req, 60) as resp:  # http and https only (0.109.0)
-                text = resp.read().decode("utf-8")
-        rates, day = rates_in(text, month)
-    except (OSError, ET.ParseError, ValueError) as e:  # URLError and TLS failures are OSErrors; a sign-in page no XML
-        print(f"fx: ECB rates not read from {path or (ECB_HISTORY if month else ECB)}: {type(e).__name__}: {e} -> "
-              "save it with curl, then pass --rates <file>", file=sys.stderr)
-        sys.exit(1)
-    if month and not day:
-        print(f"fx: no ECB rate in {month}: run it without --on for today's rate, and say so", file=sys.stderr)
-        sys.exit(1)
-    missing = [c for c in (src, dst) if c not in rates]
+        if file:
+            with open(file, encoding="utf-8-sig") as f:
+                return rates_in(f.read(), month)
+        with web.urlopen(urllib.request.Request(where, headers={"User-Agent": "cenk-jobs fx"}), 60) as page:
+            return rates_in(page.read().decode("utf-8"), month)
+    except (OSError, ET.ParseError, ValueError) as fault:
+        sys.exit(f"fx: no rates from {where} ({type(fault).__name__}): save that page and pass --rates <file>")
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("amount")
+    parser.add_argument("source", metavar="from", type=str.upper)
+    parser.add_argument("target", metavar="to", type=str.upper)
+    parser.add_argument("--per", choices=PERIODS, required=True)
+    parser.add_argument("--on", default="", metavar="YYYY-MM")
+    parser.add_argument("--step", type=int, choices=(100,))
+    parser.add_argument("--rates", default="")
+    a = parser.parse_args(argv)
+    if a.on and not re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", a.on):
+        parser.error("--on takes a month, YYYY-MM")
+    amount, given = amount_of(a.amount), f"{a.amount} {a.source} a {a.per}"
+
+    def shown(held):
+        return f"typed: {math.ceil(held / 100) * 100 if a.step else typed(held, a.target, a.per)} {a.target}"
+
+    if a.source == a.target:
+        print(f"{given}; {shown(amount)}")
+        return
+    held, day = rates(a.rates, a.on)
+    missing = [c for c in (a.source, a.target) if c not in held]
     if missing:
-        print(f"no ECB rate for {', '.join(missing)} on {day or 'that day'}", file=sys.stderr)
-        sys.exit(1)
-    rate = rates[dst] / rates[src]
-    # Rounded to 4 places before rounding up: 64872 / 1.0812 is 60000.000000001 in floating point, not 60001.
+        sys.exit(f"fx: no rate for {', '.join(missing)}" + (f" on {day}" if day else f" in {a.on or 'that file'}"))
+    rate = held[a.target] / held[a.source]
     converted = math.ceil(round(amount * rate, 4))
-    print(f"{args[0]} {src} a {per} = {converted} {dst}; typed: {typed(converted, dst)} {dst} "
-          f"(ECB {rate:.4f}, {day})")
+    print(f"{given} = {converted} {a.target}; {shown(converted)} (ECB {rate:.4f}, {day})")
 
 
 if __name__ == "__main__":
-    main()
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    main(sys.argv[1:])

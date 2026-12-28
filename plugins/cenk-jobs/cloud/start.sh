@@ -1,22 +1,34 @@
 #!/bin/sh
-# Opens a run without the person's computer (references/cloud-run.md): copies the records of a shared folder to this
+# Opens a run without the person's computer (skills/daily-run/cloud.md): copies the records of a shared folder to this
 # machine and writes the settings every later shell call begins with. Prints the lines to use after it.
 # usage: sh start.sh <shared folder>        (WORK_DIR: where the copy goes, default /tmp/cenk-jobs-run)
-# The shared folder: records/ (a main folder in the new layout); optional: cloud.env (KEY=value lines that win over
-# job-search.env here), home/ (the cenk folder: the person's profile.json, read only), python-libs.tgz (lib/ and model/ of the vector gate). Its scans/ gets one folder a run.
+# The shared folder: records/ (a main folder), and what may be there: cloud.env (KEY=value lines that win over
+# job-search.env here), home/ (the cenk folder with the person's profile.json, saved with the records),
+# python-libs.tgz (lib/ and model/ of the title gate). Its scans/ gets one folder a run.
 set -e
-CLOUD=${1:?usage: sh start.sh <shared folder>}
+[ -d "${1:?usage: sh start.sh <shared folder>}" ] || { echo "STOP: $1 is no folder"; exit 1; }
+CLOUD=$(cd "$1" && pwd)
 W=${WORK_DIR:-/tmp/cenk-jobs-run}
 C=$(cd "$(dirname "$0")" && pwd); P=$(dirname "$C")
 [ -f "$CLOUD/records/job-search.env" ] || { echo "STOP: $CLOUD/records is not here"; exit 1; }
-if [ -f "$CLOUD/scans/.running" ]; then
-    echo "STOP: a run is open: $(cat "$CLOUD/scans/.running"). Over 6 hours old: delete that file and start again."; exit 1
-fi
+case "$CLOUD$W$P" in *[!A-Za-z0-9/._-]*) echo "STOP: a folder's name holds a space or a sign: $CLOUD, $W, $P"; exit 1 ;; esac
 if [ -e "$W" ] && [ ! -f "$W/run.env" ]; then echo "STOP: $W is not a run's folder: name another as WORK_DIR"; exit 1; fi
+mkdir -p "$CLOUD/scans"
+find "$CLOUD/scans" -maxdepth 1 -name .running -mmin +360 -exec rm -f {} +  # a run that broke off
+# noclobber: of two starts at once only one makes the mark.
+if ! (set -C; echo "started $(date -u +%FT%TZ)" >"$CLOUD/scans/.running") 2>/dev/null; then
+    echo "STOP: a run is open: $(cat "$CLOUD/scans/.running"). It counts as broken off after 6 hours."; exit 1
+fi
+trap '[ "$?" = 0 ] || rm -f "$CLOUD/scans/.running"' EXIT
+if [ -f "$W/before.sha" ] && [ ! -f "$W/saved" ]; then  # a run that broke off: its records are in no other place
+    mv "$W" "$W.unsaved-$(date +%s)"; echo "NOTE: a run before this one never saved its records: $(ls -d "$W".unsaved-* | tail -1)"
+fi
 rm -rf "$W"; mkdir -p "$W/home"; : >"$W/run.env"
 B=${CENK_BASE:-}
 if [ ! -f "$B/lib/profile.py" ]; then
-    git clone -q --depth 1 https://github.com/cenksimsek1988/cenk-base "$W/cenk-base" 2>/dev/null || true
+    # One known commit: a change of cenk-base reaches a run only when this line is moved.
+    git init -q "$W/cenk-base" && git -C "$W/cenk-base" fetch -q --depth 1 https://github.com/cenksimsek1988/cenk-base \
+        a0140ca833a31fe99152876f235c116cedd7a214 2>/dev/null && git -C "$W/cenk-base" checkout -q FETCH_HEAD || true
     B=$W/cenk-base
 fi
 [ -f "$B/lib/profile.py" ] || { echo "STOP: cenk-base not found: set CENK_BASE to its folder"; exit 1; }
@@ -32,28 +44,27 @@ fi
 [ -x "$W/venv/bin/python" ] && PY=$W/venv/bin/python
 cp -r "$CLOUD/records" "$W/records"
 [ ! -d "$CLOUD/home" ] || cp -r "$CLOUD/home/." "$W/home/"
-"$PY" -I - "$W/records/job-search.env" "$CLOUD/cloud.env" "JOB_SEARCH_HOME=$W/records" "PYTHON=$PY" RECORDS_HOME= \
+[ ! -f "$W/home/profile.json" ] || sha256sum <"$W/home/profile.json" >"$W/profile.sha"
+"$PY" -I - "$P/scripts" "$W/records/job-search.env" "$CLOUD/cloud.env" "JOB_SEARCH_HOME=$W/records" RECORDS_HOME= \
     "CHROME=$C/print_page.py" "VECTOR_MODEL_DIR=$W/model" <<'PY'
 import os
-import re
 import sys
-path, extra, *sets = sys.argv[1:]
-if os.path.isfile(extra):
-    sets += [line.strip() for line in open(extra, encoding="utf-8") if re.match(r"(?!TZ=)[A-Z_]+=", line)]
-text = open(path, encoding="utf-8").read()
-for key, value in (line.split("=", 1) for line in sets):
-    row = f"{key}={value}"
-    text, n = re.subn(rf"^{key}=.*$", lambda m: row, text, flags=re.M)
-    text += "" if n else ("" if text.endswith("\n") else "\n") + row + "\n"
-open(path, "w", encoding="utf-8", newline="").write(text)
+scripts, file, extra, *own = sys.argv[1:]
+sys.path.insert(0, scripts)
+import jsenv
+import settings
+cloud = jsenv.Env(extra) if os.path.isfile(extra) else None
+pairs = [pair.split("=", 1) for pair in own] + [(key, cloud[key]) for key in (cloud.own if cloud else []) if key != "TZ"]
+settings.write(jsenv.Env(file), pairs)
 PY
-[ -d "$W/model" ] && [ -x "$W/venv/bin/python" ] || sed -i.bak 's/^VECTOR_GATE=.*/VECTOR_GATE=off/' "$W/records/job-search.env"
-rm -f "$W/records/job-search.env.bak"
+if [ ! -d "$W/model" ] || [ ! -x "$W/venv/bin/python" ]; then
+    "$PY" -I "$P/scripts/settings.py" --env "$W/records/job-search.env" set VECTOR_GATE=off >/dev/null
+fi
 (cd "$W/records" && find . -type f ! -name '*.lock' ! -name job-search.env -exec sha256sum {} + | sort -k2) >"$W/before.sha"
-Z=$(sed -n 's/^TZ=//p' "$CLOUD/cloud.env" 2>/dev/null || true); Z=${Z:-${TZ:-UTC}}
+Z=$(sed -n 's/^TZ=//p' "$CLOUD/cloud.env" 2>/dev/null | tr -d '\r' || true); Z=${Z:-${TZ:-UTC}}
 DAY=$(TZ=$Z date +%F); RUN=$DAY; n=2
 while [ -d "$CLOUD/scans/$RUN" ]; do RUN=$DAY-$n; n=$((n + 1)); done
-mkdir -p "$CLOUD/scans" "$W/scans/$RUN"
+mkdir -p "$W/scans/$RUN"
 echo "$RUN started $(date -u +%FT%TZ)" >"$CLOUD/scans/.running"
 cat >"$W/run.env" <<EOF
 export TZ=$Z CENK_BASE=$B CENK_HOME=$W/home JOB_SEARCH_ENV=$W/records/job-search.env
@@ -63,4 +74,4 @@ cd $W/records
 EOF
 echo "plugin: $(sed -n 's/.*"version": "\(.*\)".*/\1/p' "$P/.claude-plugin/plugin.json") at $P"
 echo "ready. Every shell call begins with:  . $W/run.env"
-echo "run folder: $W/scans/$RUN; next: read $P/references/cloud-run.md"
+echo "run folder: $W/scans/$RUN; next: read $P/skills/daily-run/SKILL.md, then cloud.md beside it"

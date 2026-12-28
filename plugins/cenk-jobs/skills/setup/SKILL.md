@@ -1,208 +1,62 @@
 ---
 name: setup
 disable-model-invocation: true
-description: "First run of the job search, once: checks programs and logins, creates the main folder, reads the person's CVs into one master record, builds CV versions, creates and pins two pages. Use for 'set up my job search', 'start using cenk-jobs', 'first run', 'iş aramamı kur'. Not for daily work."
+description: "The first run, once: checks programs and connections, makes the main folder, reads the person's CVs into one record, asks the few choices that matter, builds the CVs and the two pages, and sets up the searches. Use for 'set up my job search', 'start using cenk-jobs', 'iş aramamı kur'. Not for daily work."
 ---
 
-# Setup: the first run
+# Set up a job search
 
-Read `../../RULES.md` first (honesty, consents, never an ID, password, code or CAPTCHA). Say first, in one plain
-sentence, what setup needs from the person; then run these steps in order and ask before moving on. Example: "Setup
-needs from you: your OK to install what is missing, your sign-ins to Google Drive, Chrome and LinkedIn, and your CVs
-and documents." Each step is safe to run again: it skips what is already there and says so.
+Read `../../RULES.md` first. Say at the start what you will need: an OK for each install, their sign-ins, their CVs and documents, and half an hour of questions. Every step can be run again: it leaves what is there. Ask few questions at a time.
 
-## 1. Programs
+## 1. Programs and connections
 
-Check the programs setup needs and install the missing ones by `../../references/install.md` (each program,
-what it is for, its check and its install line per system). Setup reads every line of the setup check, the OK
-ones too: `check_setup.py --all` (without `--all`: only WARN and FAIL, then the count). Ask once, listing only the
-missing ones with what each is for: "I'll install these now, unless you say no to any." Example: "pypdf and
-Poppler are missing: pypdf reads your PDFs, Poppler shows me their pages. I'll install both now, unless you say
-no."
+- `check_setup.py --all`, then [install.md](install.md) for what is missing. Ask once, with the list and what each is for.
+- Connections: a small read each with Gmail, Google Calendar and Claude in Chrome. The person turns on a missing one in Claude's settings. Then `logins.py set gmail connected kind=connector`, the same for `calendar` and `chrome`.
 
-## 2. Logins and connectors
+## 2. The profile and the main folder
 
-The connector calls of the setup check (RULES/run.md), and the person's LinkedIn signed in in Chrome. Help with each missing one, step
-by step. Read each page in Chrome with `find` or `read_page` (`max_chars` 5000; RULES.md, "Claude in Chrome").
+- The profile holds the person's own facts for all cenk plugins: `profilelib.py path`. None yet: ask where, then `profilelib.py create "<folder>"`. It is a plain file: say who can read that place.
+- Fill it with what they tell you, a JSON value each: `profilelib.py set person.name '"Jane Doe"'`, then pronouns, email, phone, location, nationality, languages and links.
+- Ask where the main folder goes, then `init_career_folder.py "<folder>"`. It makes the settings, empty records and folders.
+- With their OK add `JOB_SEARCH_ENV=<folder>/job-search.env` to `env` in `~/.claude/settings.json`, so that every session finds it.
 
-## 3. The main folder
+## 3. The choices
 
-- The profile first (their own facts, shared with the other cenk plugins through the base plugin cenk-base):
-  `profilelib.py path` (Bash tool: only it gets `CENK_BASE`).
-  - "cenk-base is not loaded" or no profile yet (exit 1): as RULES.md says ("Keep learning about the person");
-    with the base missing, stop setup here. `create` also copies the old profile a `PROFILE` line in an old
-    `job-search.env` names.
-  - Ask how they want to be referred to, and save it: `set person.pronouns`.
-- The main folder: ask where it should be, suggesting `<cenk folder>/jobs/` (the cenk folder: `profilelib.py home`),
-  then `init_career_folder.py "<main folder>"`. Say where it was created. An existing main folder stays where it is.
-- Ask from which date the mail step reads job-search mail, and set `GMAIL_SINCE=<YYYY-MM-DD>` in `job-search.env`
-  (0.99.0): empty, the first check reads every matching mail of any age, later ones from the last completed check;
-  a WARN of the setup check. Example: the day the person last cleared their job mail.
-- Fill `LETTER_TITLE`, the accounts and `PHOTO` in `job-search.env` with the person. The name and contact line on
-  letters come from the profile (`person.name`, `location`, `phone`, `email`, `links.linkedin`): set the missing ones;
-  `CONTACT_LINE` in `job-search.env` only when the person wants another wording.
-- On their OK, add `JOB_SEARCH_ENV=<main folder>/job-search.env` to the `env` block of `~/.claude/settings.json`;
-  it takes effect in sessions started after the change.
+`settings.py show` lists every setting with its meaning and default; `settings.py set KEY=value ...` changes them. The defaults are careful. Ask only these, in plain words:
 
-## 4. The defaults: one choice
+1. What do you look for, and where? `ROLE_TERMS`, `PLACES`, `NOT_PLACES`, `REMOTE_REGIONS`, `WORK_LANGUAGES`. Also into the record: `career.py set preferences.work_modes '["remote", "hybrid"]'`.
+2. What waits for your yes? `ASK_FIRST` is `send,free_text`: every application and every drafted text. Without `send`, an application with an answer to every question goes out on its own when you run the search at your computer; you read it in the report.
+3. Which fits do you want to see? `APPLY_FITS`, `LONG_SHOTS_PER_DAY`, `LETTERS`.
+4. On which days, and when? `SEARCH_DAYS`, `SEARCH_TIME`. From which day do I read your job mail? `GMAIL_SINCE`.
+5. Which employers do you not want to work for? Each category of `career-records/employer-rules.json` starts as "discuss": you see what was found and decide. For each it can be `exclude`, `discuss` or `allow`; for an indirect tie also `warn`. Go through the labels, ask for a category of their own, write the answers into that file, and check with `employer.py rules`.
+6. What pay do you expect, by country or city? `career.py pay "Italy" --set "60000 EUR gross a year"`. It is typed into forms and shown nowhere else.
 
-Show the defaults and ask: "Use these defaults? You can change any of them later by just saying so."
+Permissions for forms are off until they ask: `profilelib.py list` shows them. Birth date, home address and referees from the profile: `form_facts`. Drafts of open questions: `draft_answers`. A command that changes one prints what it would change; add `--yes` only after theirs.
 
-- The search runs on weekdays (Monday to Friday) at 19:00 your local time (`SEARCH_TIME`, `SEARCH_DAYS`;
-  `/cenk-jobs:schedule` changes it, also to every day).
-- Optional consents stay off: newsletters, talent pools, job alerts, marketing, SMS, AI analysis of interviews,
-  extra data retention. A job alert you say yes to for a site is the exception: it replaces repeat searches. The
-  consent a form needs to send your application is ticked only when you turn on `consent.required_to_apply`.
-- Your birth date, references, criminal record and relatives at the company: a form asking for one waits for you,
-  unless you let forms answer it from your profile (`form_facts`). Example: "let forms answer my birth date":
-  `profilelib.py set settings.cenk-jobs.form_facts birth_date --common --yes`, after your yes to that key, value and
-  place. ID numbers never.
-- Your pay expectation on a job site's own profile (Indeed, MyGreenhouse): only with `pay_on_profiles` on. Example:
-  `profilelib.py set settings.cenk-jobs.pay_on_profiles true --common --yes`, after your yes.
-- A form's current-salary field (0.99.0): `current_salary`, `pay_rule` (default: the pay rule's figure) or
-  `last_salary` (your last salary in the role that ended, converted to the field's currency and period). With
-  `last_salary`, the figure goes into the master record: `career_view.py set preferences.pay.last_salary
-  '{"amount": 5000, "currency": "EUR", "per": "month", "gross": true, "until": "2026-09"}' --new-key`, after your
-  yes. Example: `profilelib.py set settings.cenk-jobs.current_salary last_salary --common --yes`.
-- A job reply in Gmail Spam (0.106.0): `spam_replies`, `not_spam` (default: marked Not spam and handled) or `list`
-  (named in the digest only); no Gmail filter either way. Days with no hiring step: `no_step_days`, dates with
-  commas. Example: `profilelib.py set settings.cenk-jobs.no_step_days "2026-12-21" --common --yes`, after your yes.
-- Forms reach you by email and phone (`contact.allowed_channels`, `contact.preferred_channel`); an address for this
-  job search only (a work mail, WhatsApp) goes into its own folder's settings with `--here`.
-- Your permissions in one go: `profilelib.py full --common` lists them (drafting essays, guarded items, the
-  required consent) and writes nothing; after your yes, `profilelib.py full --common --yes`.
-- Open free-text questions, essays and self-ratings are never filled for you (unless you turn on the setting
-  `draft_answers`: then Claude drafts each answer and fills it only after your approval): they wait for you on your
-  Questions page, with every other question your records do not answer. Each answer goes into your records, so it
-  is asked once. To write one with Claude: `/cenk-jobs:write`.
-- Emails and messages are drafts; one goes out only after your yes on its final text, on your Questions page.
-- Applications: by your cost choices below (`APPLY`, `ASK_FIRST`); you hear what was sent after each run. Only what
-  Claude cannot do waits for you on the dashboard (For you): CAPTCHAs, passwords, sign-ups, emailed codes, ID numbers, essays, pay below your
-  target, answers your records do not hold.
-- Every job-search mail Claude reads gets one Gmail label: `cenk-jobs/Done` (`GMAIL_DONE_LABEL`) once handled;
-  `cenk-jobs/Waiting` (`GMAIL_WAITING_LABEL`) while it waits on you or the coordinator, with its item on your
-  Questions page; `cenk-jobs/Read` (`GMAIL_READ_LABEL`) when it needs nothing. Create all three labels once the
-  defaults are accepted. A mail with none was never read by Claude: say the Gmail search that lists them,
-  `searches.py mail-query` (0.98.0: the three labels, the keywords, alert subjects, each saved alert row's sender
-  and each login site's domain), without its `after:` (0.99.0: the run's query starts at the last completed check). Example: `-from:me -label:"cenk-jobs/Done" -label:"cenk-jobs/Waiting" -label:"cenk-jobs/Read" (interview OR
-  ... OR from:jobalerts-noreply@linkedin.com)`; without `-from:me` it lists your own sent mails and drafts too.
-- Your two private pages, "cenk-jobs · Job applications" (the dashboard) and "cenk-jobs · Questions for you", are
-  pinned to your claude.ai sidebar, so each is one click away.
-- Pay figures go only into forms and onto your own Questions page (only you read it); your address only into
-  forms. Never into a CV, letter, shared file or the dashboard.
-- Employer checks, in eight categories, each "discuss" for a direct tie and for an indirect one (you see the
-  finding and decide: allow or exclude):
-  ties to the state of Israel (the only state checked until you name another); defence industry; animal cruelty;
-  climate and environmental harm; sexism; human rights; working conditions; sanctions.
-- Sanctions: the UN Security Council list, plus the lists of the country or region you live in. Ask which, with
-  examples: EU, UK (OFSI), US (OFAC), a national list. Write them into `lists` of the `sanctions` category.
+Say what stays theirs whatever they choose: signatures, terms and declarations, accounts, passwords, codes, human checks.
 
-Then say how to change them, with examples:
-- per category, a direct tie: exclude / discuss / allow ("exclude defence companies");
-- per category, an indirect tie (an investor, a partner, a customer): exclude / discuss / just warn / allow ("indirect ties to
-  climate harm are fine, just warn me");
-- a whole category allowed ("animal cruelty checks are not for me");
-- your own rule for a category, into its `notes`: a finding there gets a second check against it ("a defence product
-  sold in a state with no customer named counts as sold to its armed forces").
+## 4. Their documents
 
-Ask once: "Any filter of your own?" Examples: another sanctions list, a sector (gambling, tobacco, fossil fuels),
-another state. Write each as a category with `"custom": true`, an id, a label, `what`, `action` and `indirect`; a
-state only when the person names it, with `"state"` and its `lists` instead of `what`.
-Write every answer into `EMPLOYER_RULES` (the template is `templates/employer-rules.json`) with `{date, field, new}`
-in `changes`.
+- Ask for every CV, old letters, the LinkedIn profile, certificates, diplomas and anything the field needs. "It is in my Drive under Work" is enough: fetch it. Or they drop all of it into `documents-inbox/`.
+- Read it into `career-records/career.json`; `career.py --help` names the keys. Facts only, with the documents' dates. `career.py add experience '{"id": "acme", ...}'` adds one, `career.py set` corrects one. A claim nobody confirmed gets `"status": "pending"`.
+- Ask what the documents leave out: what they really did at each job, with which tools, how many people, what came of it. Each experience worth telling becomes a story card in `career-records/stories/` (`../../templates/story.example.md`).
+- Answers that forms ask again and again: notice period, years of experience with a total, work permit: `career.py add form_answers.notice_period "2 months"`.
+- Show what you wrote, and correct it with them. No ID, card or bank number is ever kept. Old copies elsewhere are deleted only on their word.
 
-### The cost choices
+## 5. The CVs
 
-After the defaults, the cost choices one at a time, each with its cost line: `../../references/choices.md`.
+One file for each kind of role, `CVs/versions/1 Backend Lead.json` in the shape of `../../templates/cv-version-example.json`. `documents.py cv` prints them. Look at every page with the person: two at most, every line in the record.
 
-## 5. Documents
+## 6. The two pages
 
-- Ask for every CV (all languages and versions), earlier cover letters, the LinkedIn profile, diplomas and
-  transcripts, certificates, language certificates, references and recommendation letters, and the material the
-  field needs (a portfolio, publications, a project list, public code).
-- The person can just say where things are: "in Google Drive under X", "take it from my LinkedIn", "attached to an
-  email I sent", "in Canva", "somewhere on my computer". Fetch it: Drive, Gmail (sent mail with a CV attached),
-  LinkedIn in Chrome ("More > Save to PDF"), Canva (export as PDF), Desktop, Documents and Downloads.
-- Or they drop everything into `DOCUMENTS_INBOX_DIR` and say when they are done; then file each document (certificates,
-  diplomas, portfolio, old CVs into `RECORDS_DIR/previous-documents`) and ask about what could not be placed.
-- Read everything into the master record (`MASTER_RECORD`), facts only; a claim nobody confirmed gets
-  `"status": "pending"`. Draw skills out of every source and ask a few short questions about their work, so skills
-  they never wrote down end up in the record. Show what you found and what is missing.
-- The person's own facts go into the profile, not the master record: name, contact, nationality, languages, birth
-  date, address (`person.*`) and each job's true dates (`employment.<employer>-<start year>`: employer, role, start,
-  end, location, source). Show them first, then save each with `profilelib.py set` after the person's OK. The
-  master record keeps the CV's wording and dates.
-- References: a referee goes into the profile as `contacts.referee-<first name>` (name, role, relation, email,
-  phone, company, `agreed_on`), only with the person's word that the referee agreed (`agreed_on`: that day); never
-  contact a referee. Never store ID numbers.
+`dashboard.py render <a temporary folder>`, then publish both as `../../references/pages.md` says, private to the person. Keep the links: `settings.py set DASHBOARD_URL=<link> QUESTIONS_PAGE=<link>`. Then tell them what the pages are for: the dashboard shows where everything stands; on the Questions page they answer what their records do not, once.
 
-## 6. Where and how they will work
+## 7. The first search
 
-Cities, remote, hybrid, relocation; the pay floor (private); how interviews may be scheduled. Write each into
-`preferences` as fact lines. The scripts read the places from `job-search.env`: `PLACES` (accepted cities and
-countries) and `NOT_PLACES` (cities ruled out). Example: PLACES=Rome, Italy; NOT_PLACES=Turin. The pay figure of a
-city, or of a country for its remote jobs, goes into the private table once it is worked out (`career_view.py pay
-"<city>" --set "<figure>"`). The roles,
-for the scripts' search, come from the record: `searches.py terms --all --generate` (its first line says what the
-record gives) shows each row's terms from the CV titles, past roles and skills, `--apply` writes them; ask for
-`ROLE_TERMS` only when it prints `from the record: none`, as role phrases that match whole words ("tech lead", not
-"lead", which also passes "Lead Project Manager"). Ask for `REMOTE_REGIONS`. The title rules:
-`searches.py rules --write` writes the default for an engineering role (`apply/search-rules.json`: another language's
-title forms, low levels and other roles out, an engineering word needed, no level word); adapt `need`, `no` and `low`
-to the person's roles and `forms_out` to the languages they read, with their yes; `searches.py rules` checks the
-file. With `need` set, a row that searches by its terms (LinkedIn, Himalayas, Remotive and Workable search, Remote
-Rocketship, Jobicy tags) needs none of them in the title, unless `ROW_TERMS=filter`. The work languages:
-`choices.py fit --set work_languages=Java` (a title naming only others is skipped with no fit check). Then ask once
-about the weekly usage report ("It holds no
-name, contact, CV, pay or address; you read each one and send it yourself") and write `USAGE_SHARING=yes|no` in
-`job-search.env`.
+- The searches: `../search/SKILL.md`. Two or three sites and the career pages of the employers they like are enough to start.
+- The first run together, by hand: `../daily-run/SKILL.md`. Look at what was left out as well, and correct the settings.
+- Only then the daily run on a schedule, as that skill says.
 
-## 7. CV versions
+## 8. Check and report
 
-One `CV_VERSIONS_DIR/<n> <Variant>.json` per kind of role (from `templates/cv-version-example.json`), each with its
-cover-letter template. Build them with `build_cv.py` and check each PDF: two pages at most, nothing invented. Offer
-to delete stale copies elsewhere (to the trash only, on their yes).
-
-## 8. The dashboard
-
-Without asking: `pages.py render <out dir>`, publish the dashboard as its `publish:` line says (a new page, icon
-`chart`), put its link in `DASHBOARD_URL` and run `pages.py published <out dir> dashboard url=<link>` (RULES/run.md,
-"Dashboard").
-
-Then the Questions page, without asking: publish `<out dir>/questions/index.html` as its own artifact with the icon
-`question`, never a favicon or an emoji (RULES/run.md, Dashboard), then the render's `declare: questions` line (an
-owner-only `answers` store, even when the page is shared: answers can be health facts), list its `answers`
-collection once to check the store answers,
-and put its link in `QUESTIONS_PAGE`, then `pages.py published <out dir> questions`. Then add every question setup asked before the page existed and still open, and refresh the pages.
-
-Then tell the person, in these words, what the two pages are and how to find them again; a new person has never
-opened an artifact:
-- "Your **dashboard**: <link>. Your numbers and next interviews, what waits on you, every
-  application, logins and excluded employers."
-- "Your **Questions page**: <link>. What your applications need and your records don't hold: answer, then press
-  Send my answers to Claude. Each page links to the other."
-- "Both are private pages on claude.ai, only for you, pinned in your sidebar as cenk-jobs · Job applications and
-  cenk-jobs · Questions for you. Or open them from the links, from Artifacts in the left sidebar
-  (claude.ai/code/artifacts), or `/artifacts` in a terminal session."
-Pin both when they are created (`pin: true` on the publish) when the person accepted the defaults; if they turned
-that one down, leave them unpinned and say how to pin one later (the page's menu, Pin).
-
-## 9. The schedule
-
-With the defaults accepted, create the scheduled run with `/cenk-jobs:schedule` (weekdays at 19:00 local time).
-
-## 10. The report and the main session
-
-- The report, in short lines: what was set up (the main folder, the profile, the CV versions, the two pages with
-  their links, the schedule), the choices made, and what waits on the person. Example: "Set up: main folder in
-  Drive, 3 CV versions, both pages pinned, runs weekdays at 19:00. Waiting on you: sign in to LinkedIn in Chrome."
-  Then its Problems (RULES.md). Example: "1. Programs: pypdf not installed (pip failed); CVs read as text by
-  Claude; run python -I -m pip install pypdf."
-- Then the main session, fresh, so its context starts without setup's long reads: start a session in the main
-  folder (`start_session`, title "Job search coordinator") with the brief "Run /cenk-jobs:coordinate for the first
-  run: `searches.py sites --add`, one saved search per other site and query with its free email alert
-  (references/saved-searches.md), then the first search." Tell the person in one line to go on there, with
-  its link, and stop here. Without a session tool: they run `claude` in the main folder and type
-  `/cenk-jobs:coordinate`.
-- Job sites that need an account come out of that search: the person creates each account and leaves its profile
-  empty, because Claude fills it when applying.
+`check_setup.py` until nothing says FAIL. Then in a few lines: what is set up and where, both links, their choices, what still waits on them.

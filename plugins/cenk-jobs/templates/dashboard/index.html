@@ -1,221 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cenk-jobs · Job applications</title>
 <style>
-/* Phone first, one column of cards. Colours are the frame's tokens; a tone (.t-pos ...) sets the three a part uses:
-   --t the solid, --tint its card, --ink its text. Every text wraps; only the filter strip scrolls, inside itself. */
-#dash-root .ja { font-family: var(--font-anthropic-sans); font-size: 1rem; line-height: 1.4; max-width: 720px;
+/* The colours, light and dark: the device's setting, or the viewer's own choice (data-theme). A tone has three: its
+   solid (bars, signs; --color-on is the text on it), its tint (a card, a pill) and its ink (text on the tint): pos
+   positive, wait awaiting an answer, neg negative, go in progress, off withdrawn or none, warn to look at. */
+:root { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+:root {
+  --color-bg: light-dark(#f5f2ec, #1b1a18);
+  --color-panel: light-dark(#ffffff, #292724);
+  --color-track: light-dark(#ebe6dd, #383530);
+  --color-fg: light-dark(#23211e, #f3f0ea);
+  --color-fg-muted: light-dark(#5f5a52, #b5afa5);
+  --color-border-line: light-dark(#e4ded3, #3d3a35);
+  --color-edge: light-dark(#8d867b, #8a8479);
+  --color-on: light-dark(#ffffff, #141311);
+  --color-accent: light-dark(#5a45c9, #a596f5);
+  --color-on-accent: light-dark(#ffffff, #16131f);
+  --color-accent-tint: light-dark(#eeebfb, #322e4a);
+  --color-pos: light-dark(#1a7f45, #35a566);
+  --color-pos-tint: light-dark(#e3f3e8, #1f3a2a);
+  --color-pos-ink: light-dark(#125c31, #8fdcae);
+  --color-wait: light-dark(#2a6bc7, #4d8fe6);
+  --color-wait-tint: light-dark(#e5eefb, #23344f);
+  --color-wait-ink: light-dark(#1c4f9a, #a6c8fa);
+  --color-neg: light-dark(#c9353a, #e5605e);
+  --color-neg-tint: light-dark(#fbe8e6, #46272a);
+  --color-neg-ink: light-dark(#9c2127, #f7aaa6);
+  --color-go: light-dark(#0f7c7c, #2fa8a6);
+  --color-go-tint: light-dark(#dff3f1, #1b3b3b);
+  --color-go-ink: light-dark(#0a5a5a, #86d9d5);
+  --color-off: light-dark(#6f6a62, #969086);
+  --color-off-tint: light-dark(#eeeae3, #393631);
+  --color-off-ink: light-dark(#544f48, #cbc5ba);
+  --color-warn: light-dark(#a86400, #d19a2e);
+  --color-warn-tint: light-dark(#fbf0d9, #40341b);
+  --color-warn-ink: light-dark(#7a4a00, #efc878);
+  --shadow: 0 1px 2px light-dark(rgba(60, 45, 20, 0.06), transparent),
+    0 4px 14px light-dark(rgba(60, 45, 20, 0.05), transparent);
+}
+body { margin: 0; padding: 16px; background: var(--color-bg); color: var(--color-fg);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+
+/* Phone first, one column of cards. A tone (.t-pos ...) sets the three colours a part uses: --t the solid, --tint its
+   card, --ink its text. Every text wraps; only the filter strip scrolls, inside itself. */
+.ja { font-size: 1rem; line-height: 1.4; max-width: 720px;
   margin: 0 auto; overflow-wrap: anywhere; -webkit-tap-highlight-color: transparent; }
-#dash-root [hidden] { display: none !important; }
-#dash-root h1 { font-size: 1.375rem; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
-#dash-root h2 { font-size: 1rem; font-weight: 600; margin: 0; }
-#dash-root h3 { font-size: 0.875rem; font-weight: 600; margin: 16px 0 8px; }
-#dash-root p { margin: 4px 0; }
-#dash-root a { color: inherit; }
-#dash-root button { font: inherit; color: inherit; text-align: left; background: none; border: 0; padding: 0;
+[hidden] { display: none !important; }
+h1 { font-size: 1.375rem; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+h2 { font-size: 1rem; font-weight: 600; margin: 0; }
+h3 { font-size: 0.875rem; font-weight: 600; margin: 16px 0 8px; }
+p { margin: 4px 0; }
+a { color: inherit; }
+button { font: inherit; color: inherit; text-align: left; background: none; border: 0; padding: 0;
   margin: 0; cursor: pointer; }
-#dash-root svg { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 2.5;
+svg { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 2.5;
   stroke-linecap: round; stroke-linejoin: round; }
-#dash-root .ja-quiet { color: var(--color-fg-muted); font-size: 0.875rem; }
-#dash-root .ja-n { font-variant-numeric: tabular-nums; }
-#dash-root .ja-hid { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+.ja-quiet { color: var(--color-fg-muted); font-size: 0.875rem; }
+.ja-n { font-variant-numeric: tabular-nums; }
+.ja-hid { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
   white-space: nowrap; }
-#dash-root .t-pos { --t: var(--color-pos); --tint: var(--color-pos-tint); --ink: var(--color-pos-ink); }
-#dash-root .t-neg { --t: var(--color-neg); --tint: var(--color-neg-tint); --ink: var(--color-neg-ink); }
-#dash-root .t-wait { --t: var(--color-wait); --tint: var(--color-wait-tint); --ink: var(--color-wait-ink); }
-#dash-root .t-go { --t: var(--color-go); --tint: var(--color-go-tint); --ink: var(--color-go-ink); }
-#dash-root .t-off { --t: var(--color-off); --tint: var(--color-off-tint); --ink: var(--color-off-ink); }
-#dash-root .t-warn { --t: var(--color-warn); --tint: var(--color-warn-tint); --ink: var(--color-warn-ink); }
-#dash-root .t-ask { --t: var(--color-accent); --tint: var(--color-accent-tint); --ink: var(--color-accent); }
-#dash-root :is(a, summary, button, input):focus-visible { outline: 3px solid var(--color-accent);
+.t-pos { --t: var(--color-pos); --tint: var(--color-pos-tint); --ink: var(--color-pos-ink); }
+.t-neg { --t: var(--color-neg); --tint: var(--color-neg-tint); --ink: var(--color-neg-ink); }
+.t-wait { --t: var(--color-wait); --tint: var(--color-wait-tint); --ink: var(--color-wait-ink); }
+.t-go { --t: var(--color-go); --tint: var(--color-go-tint); --ink: var(--color-go-ink); }
+.t-off { --t: var(--color-off); --tint: var(--color-off-tint); --ink: var(--color-off-ink); }
+.t-warn { --t: var(--color-warn); --tint: var(--color-warn-tint); --ink: var(--color-warn-ink); }
+.t-ask { --t: var(--color-accent); --tint: var(--color-accent-tint); --ink: var(--color-accent); }
+:is(a, summary, button, input):focus-visible { outline: 3px solid var(--color-accent);
   outline-offset: 2px; }
 
 /* The tabs stay at the top; the page runs under them. */
-#dash-root .ja-bar { position: sticky; top: 0; z-index: 5; margin: 8px -16px 8px; padding: 8px 16px;
+.ja-bar { position: sticky; top: 0; z-index: 5; margin: 8px -16px 8px; padding: 8px 16px;
   background: var(--color-bg); }
-#dash-root .ja-tabs { display: flex; flex-wrap: wrap; padding: 3px; border-radius: 14px;
+.ja-tabs { display: flex; flex-wrap: wrap; padding: 3px; border-radius: 14px;
   background: var(--color-track); }
-#dash-root .ja-tab { box-sizing: border-box; flex: 1 1 auto; min-height: 44px; padding: 4px 6px; border-radius: 11px;
+.ja-tab { box-sizing: border-box; flex: 1 1 auto; min-height: 44px; padding: 4px 6px; border-radius: 11px;
   display: flex; justify-content: center; align-items: center; gap: 5px; white-space: nowrap; font-size: 0.875rem;
   font-weight: 500; color: var(--color-fg-muted); }
-#dash-root .ja-tab[aria-selected="true"] { background: var(--color-panel); color: var(--color-accent);
+.ja-tab[aria-selected="true"] { background: var(--color-panel); color: var(--color-accent);
   font-weight: 600; box-shadow: var(--shadow); }
-#dash-root .ja-badge { box-sizing: border-box; min-width: 20px; padding: 0 5px; border-radius: 10px; font-weight: 700;
+.ja-badge { box-sizing: border-box; min-width: 20px; padding: 0 5px; border-radius: 10px; font-weight: 700;
   font-size: 0.75rem; line-height: 20px; text-align: center; background: var(--color-accent);
   color: var(--color-on-accent); }
-#dash-root .ja-badge:empty { display: none; }
+.ja-badge:empty { display: none; }
 
-#dash-root .ja-stack, #dash-root .ja-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-#dash-root .ja-stack:empty { display: none; }
-#dash-root .ja-card { box-sizing: border-box; padding: 16px; border: 1px solid var(--color-border-line);
+.ja-stack, .ja-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.ja-stack:empty { display: none; }
+.ja-card { box-sizing: border-box; padding: 16px; border: 1px solid var(--color-border-line);
   border-radius: 18px; background: var(--color-panel); box-shadow: var(--shadow); }
-#dash-root .ja-card.tint { background: var(--tint); border-color: transparent; box-shadow: none; }
-#dash-root .ja-head { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px;
+.ja-card.tint { background: var(--tint); border-color: transparent; box-shadow: none; }
+.ja-head { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px;
   flex-wrap: wrap; }
-#dash-root .ja-big { display: flex; align-items: baseline; gap: 10px; min-height: 56px; width: 100%; }
-#dash-root .ja-big b { font-size: 3rem; line-height: 1.1; font-weight: 700; letter-spacing: -0.02em; }
-
-#dash-root .ja-big.ja-go::after { margin-left: auto; align-self: center; }
+.ja-big { display: flex; align-items: baseline; gap: 10px; min-height: 56px; width: 100%; }
+.ja-big b { font-size: 3rem; line-height: 1.1; font-weight: 700; letter-spacing: -0.02em; }
+.ja-big.ja-go::after { margin-left: auto; align-self: center; }
 
 /* One whole in parts: a 28 px bar in a 44 px target; a part too small for its percent leaves it to the legend. */
-#dash-root .ja-split { display: flex; gap: 2px; margin: 4px 0; }
-#dash-root .ja-split > * { box-sizing: border-box; min-width: 6px; height: 44px; flex-basis: 0; flex-shrink: 1;
+.ja-split { display: flex; gap: 2px; margin: 4px 0; }
+.ja-split > * { box-sizing: border-box; min-width: 6px; height: 44px; flex-basis: 0; flex-shrink: 1;
   display: flex; }
-#dash-root .ja-split i { box-sizing: border-box; width: 100%; height: 28px; margin: auto 0; padding: 0 8px;
+.ja-split i { box-sizing: border-box; width: 100%; height: 28px; margin: auto 0; padding: 0 8px;
   border-radius: 5px; background: var(--t); color: var(--color-on); font-style: normal; font-weight: 700;
   font-size: 0.8125rem; line-height: 28px; white-space: nowrap; }
-#dash-root .ja-split i:empty { padding: 0; }
-#dash-root .ja-split > :first-child i { border-top-left-radius: 9px; border-bottom-left-radius: 9px; }
-#dash-root .ja-split > :last-child i { border-top-right-radius: 9px; border-bottom-right-radius: 9px; }
-#dash-root .ja-split .none-wrap { flex-grow: 1; }
-#dash-root .ja-split .none { background: var(--color-track); }
-#dash-root .ja-legend > * { box-sizing: border-box; width: 100%; min-height: 44px; padding: 6px 0; display: grid;
+.ja-split i:empty { padding: 0; }
+.ja-split > :first-child i { border-top-left-radius: 9px; border-bottom-left-radius: 9px; }
+.ja-split > :last-child i { border-top-right-radius: 9px; border-bottom-right-radius: 9px; }
+.ja-split .none-wrap { flex-grow: 1; }
+.ja-split .none { background: var(--color-track); }
+.ja-legend > * { box-sizing: border-box; width: 100%; min-height: 44px; padding: 6px 0; display: grid;
   grid-template-columns: 24px minmax(0, 1fr) auto 2.75rem 10px; align-items: center; column-gap: 10px;
   border-top: 1px solid var(--color-border-line); }
-#dash-root .ja-legend > :first-child { border-top: 0; }
-#dash-root .ja-legend b { font-size: 1.125rem; font-weight: 700; text-align: right;
+.ja-legend > :first-child { border-top: 0; }
+.ja-legend b { font-size: 1.125rem; font-weight: 700; text-align: right;
   font-variant-numeric: tabular-nums; }
-#dash-root .ja-legend .pc { color: var(--color-fg-muted); font-size: 0.875rem; text-align: right;
+.ja-legend .pc { color: var(--color-fg-muted); font-size: 0.875rem; text-align: right;
   font-variant-numeric: tabular-nums; }
-#dash-root .ja-dot { box-sizing: border-box; width: 24px; height: 24px; border-radius: 8px; display: inline-flex;
+.ja-dot { box-sizing: border-box; width: 24px; height: 24px; border-radius: 8px; display: inline-flex;
   align-items: center; justify-content: center; font-size: 14px; background: var(--t); color: var(--color-on);
   flex: none; }
-#dash-root .ja-go::after, #dash-root summary::after { content: ""; box-sizing: border-box; width: 8px; height: 8px;
+.ja-go::after, summary::after { content: ""; box-sizing: border-box; width: 8px; height: 8px;
   border: solid var(--color-fg-muted); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
 
 /* The three numbers of now. */
-#dash-root .ja-now { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-#dash-root .ja-now > * { box-sizing: border-box; min-height: 124px; padding: 12px 10px; border-radius: 18px;
+.ja-now { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ja-now > * { box-sizing: border-box; min-height: 124px; padding: 12px 10px; border-radius: 18px;
   background: var(--tint); display: flex; flex-direction: column; align-items: flex-start; }
-#dash-root .ja-now b { font-size: 2.125rem; line-height: 1.15; font-weight: 700; color: var(--ink);
+.ja-now b { font-size: 2.125rem; line-height: 1.15; font-weight: 700; color: var(--ink);
   letter-spacing: -0.02em; }
-#dash-root .ja-now .what { font-size: 0.875rem; font-weight: 600; line-height: 1.25; }
-#dash-root .ja-now .more { margin-top: 4px; font-size: 0.75rem; line-height: 1.3; color: var(--ink); }
+.ja-now .what { font-size: 0.875rem; font-weight: 600; line-height: 1.25; }
+.ja-now .more { margin-top: 4px; font-size: 0.75rem; line-height: 1.3; color: var(--ink); }
 
 /* What comes next: the day as a leaf of a calendar, then what. */
-#dash-root .ja-next { display: grid; grid-template-columns: 56px minmax(0, 1fr); column-gap: 14px; }
-#dash-root .ja-leaf { box-sizing: border-box; align-self: start; padding: 6px 0; border-radius: 12px;
+.ja-next { display: grid; grid-template-columns: 56px minmax(0, 1fr); column-gap: 14px; }
+.ja-leaf { box-sizing: border-box; align-self: start; padding: 6px 0; border-radius: 12px;
   background: var(--t); color: var(--color-on); text-align: center; font-size: 0.75rem; font-weight: 600;
   line-height: 1.25; }
-#dash-root .ja-leaf b { display: block; font-size: 1.5rem; line-height: 1.15; font-weight: 700; }
-#dash-root .ja-next .who { font-size: 1.125rem; font-weight: 700; line-height: 1.3; }
-#dash-root .ja-nexts { margin-top: 12px; }
-#dash-root .ja-next + .ja-next { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--color-border-line); }
-#dash-root .ja-soft-leaf { background: var(--tint); color: var(--ink); }
+.ja-leaf b { display: block; font-size: 1.5rem; line-height: 1.15; font-weight: 700; }
+.ja-next .who { font-size: 1.125rem; font-weight: 700; line-height: 1.3; }
+.ja-nexts { margin-top: 12px; }
+.ja-next + .ja-next { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--color-border-line); }
+.ja-soft-leaf { background: var(--tint); color: var(--ink); }
 
 /* Applications per week: 8 columns on one line, the total on each. */
-#dash-root .ja-cols { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); margin-top: 8px; }
-#dash-root .ja-col { display: flex; flex-direction: column; min-height: 44px; padding: 4px 0; border-radius: 10px; }
-#dash-root .ja-col[aria-pressed="true"] { background: var(--color-track); }
-#dash-root .ja-col .plot { height: 160px; display: flex; flex-direction: column; justify-content: flex-end;
+.ja-cols { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); margin-top: 8px; }
+.ja-col { display: flex; flex-direction: column; min-height: 44px; padding: 4px 0; border-radius: 10px; }
+.ja-col[aria-pressed="true"] { background: var(--color-track); }
+.ja-col .plot { height: 160px; display: flex; flex-direction: column; justify-content: flex-end;
   align-items: center; border-bottom: 1px solid var(--color-edge); }
-#dash-root .ja-col .n { font-size: 0.8125rem; font-weight: 700; line-height: 1.5; }
-#dash-root .ja-col .plot i { width: 22px; max-width: 80%; background: var(--t); margin-top: 2px; }
-#dash-root .ja-col .plot .n + i { margin-top: 0; border-radius: 4px 4px 0 0; }
-#dash-root .ja-col .day { text-align: center; font-size: 0.75rem; line-height: 1.3; color: var(--color-fg-muted);
+.ja-col .n { font-size: 0.8125rem; font-weight: 700; line-height: 1.5; }
+.ja-col .plot i { width: 22px; max-width: 80%; background: var(--t); margin-top: 2px; }
+.ja-col .plot .n + i { margin-top: 0; border-radius: 4px 4px 0 0; }
+.ja-col .day { text-align: center; font-size: 0.75rem; line-height: 1.3; color: var(--color-fg-muted);
   padding-top: 4px; min-height: 2.6em; }
-#dash-root .ja-col .mon { display: block; }
-#dash-root .ja-week { margin-top: 10px; padding: 12px; border-radius: 12px; background: var(--color-track); }
-#dash-root .ja-keys { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; font-size: 0.875rem; }
-#dash-root .ja-keys > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-#dash-root .ja-keys .ja-dot { width: 18px; height: 18px; border-radius: 6px; font-size: 11px; }
+.ja-col .mon { display: block; }
+.ja-week { margin-top: 10px; padding: 12px; border-radius: 12px; background: var(--color-track); }
+.ja-keys { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; font-size: 0.875rem; }
+.ja-keys > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ja-keys .ja-dot { width: 18px; height: 18px; border-radius: 6px; font-size: 11px; }
 
 /* For you: the questions in one card of the accent, a card a task. */
-#dash-root .ja-asks { display: flex; align-items: center; gap: 10px; }
-#dash-root .ja-ask { padding: 12px 0; }
-#dash-root .ja-ask .ja-quiet { color: var(--color-fg); }
-#dash-root .t-ask .ja-list > li { border-color: var(--color-edge); }
-#dash-root .ja-ask a { display: inline-flex; align-items: center; min-height: 44px; font-size: 0.875rem; }
-#dash-root .ja-far { display: inline-flex; align-items: center; min-height: 44px; }
-#dash-root .ja-task { padding: 14px 0; }
-#dash-root .ja-task .ja-what { margin-top: 8px; }
+.ja-asks { display: flex; align-items: center; gap: 10px; }
+.ja-ask { padding: 12px 0; }
+.ja-ask .ja-quiet { color: var(--color-fg); }
+.t-ask .ja-list > li { border-color: var(--color-edge); }
+.ja-ask a { display: inline-flex; align-items: center; min-height: 44px; font-size: 0.875rem; }
+.ja-far { display: inline-flex; align-items: center; min-height: 44px; }
+.ja-task { padding: 14px 0; }
+.ja-task .ja-what { margin-top: 8px; }
 
 /* Buttons, pills, filters. */
-#dash-root .ja-btn { box-sizing: border-box; min-height: 44px; padding: 8px 16px; border-radius: 12px;
+.ja-btn { box-sizing: border-box; min-height: 44px; padding: 8px 16px; border-radius: 12px;
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 0.9375rem;
   font-weight: 600; text-decoration: none; text-align: center; border: 1px solid var(--color-edge);
   background: var(--color-panel); color: var(--color-fg); }
-#dash-root .ja-btn.main { background: var(--color-accent); border-color: var(--color-accent);
+.ja-btn.main { background: var(--color-accent); border-color: var(--color-accent);
   color: var(--color-on-accent); }
-#dash-root .ja-btn.wide { width: 100%; }
-#dash-root .ja-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-#dash-root .ja-acts:empty { display: none; }
-#dash-root .ja-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 7px;
+.ja-btn.wide { width: 100%; }
+.ja-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ja-acts:empty { display: none; }
+.ja-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 7px;
   border-radius: 10px; background: var(--tint); color: var(--ink); font-size: 0.8125rem; font-weight: 600;
   line-height: 1.45; white-space: nowrap; }
-#dash-root .ja-pills { display: flex !important; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-#dash-root .ja-strip { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 6px 16px;
+.ja-pills { display: flex !important; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ja-strip { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 6px 16px;
   scrollbar-width: none; }
-#dash-root .ja-strip::-webkit-scrollbar { display: none; }
-#dash-root .ja-chip { box-sizing: border-box; flex: none; min-height: 44px; padding: 6px 12px; border-radius: 22px;
+.ja-strip::-webkit-scrollbar { display: none; }
+.ja-chip { box-sizing: border-box; flex: none; min-height: 44px; padding: 6px 12px; border-radius: 22px;
   display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; font-size: 0.875rem; font-weight: 500;
   background: var(--color-panel); border: 1px solid var(--color-edge); }
-#dash-root .ja-chip::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--t); }
-#dash-root .ja-chip:not([class*="t-"])::before { display: none; }
-#dash-root .ja-chip[aria-pressed="true"] { background: var(--color-fg); border-color: var(--color-fg);
+.ja-chip::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--t); }
+.ja-chip:not([class*="t-"])::before { display: none; }
+.ja-chip[aria-pressed="true"] { background: var(--color-fg); border-color: var(--color-fg);
   color: var(--color-bg); }
-#dash-root .ja-chip[aria-pressed="true"]::before { box-shadow: 0 0 0 2px var(--color-bg); }
-#dash-root .ja-only { box-sizing: border-box; max-width: 100%; min-height: 44px; padding: 6px 14px;
+.ja-chip[aria-pressed="true"]::before { box-shadow: 0 0 0 2px var(--color-bg); }
+.ja-only { box-sizing: border-box; max-width: 100%; min-height: 44px; padding: 6px 14px;
   border-radius: 14px; display: inline-flex; align-items: center; gap: 10px; font-size: 0.875rem; font-weight: 600;
   background: var(--color-accent-tint); color: var(--color-accent); }
-#dash-root .ja-search { font: inherit; box-sizing: border-box; width: 100%; min-height: 48px; padding: 10px 14px;
+.ja-search { font: inherit; box-sizing: border-box; width: 100%; min-height: 48px; padding: 10px 14px;
   border: 1px solid var(--color-edge); border-radius: 14px; background: var(--color-panel); color: var(--color-fg); }
 
 /* Rows: a card each in Applications, lines inside a card elsewhere. */
-#dash-root .ja-list { list-style: none; margin: 0; padding: 0; }
-#dash-root .ja-list > li { border-top: 1px solid var(--color-border-line); }
-#dash-root .ja-list > li:first-child { border-top: 0; }
-#dash-root .ja-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px;
+.ja-list { list-style: none; margin: 0; padding: 0; }
+.ja-list > li { border-top: 1px solid var(--color-border-line); }
+.ja-list > li:first-child { border-top: 0; }
+.ja-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px;
   grid-template-columns: minmax(0, 1fr); }
-#dash-root .ja-rows > li { border: 1px solid var(--color-border-line); border-radius: 16px;
+.ja-rows > li { border: 1px solid var(--color-border-line); border-radius: 16px;
   background: var(--color-panel); box-shadow: var(--shadow); padding: 0 14px; }
-#dash-root .ja-rows > .ja-none { padding: 14px; }
-#dash-root .ja-row, #dash-root summary { box-sizing: border-box; min-height: 44px; padding: 12px 0; display: grid;
+.ja-rows > .ja-none { padding: 14px; }
+.ja-row, summary { box-sizing: border-box; min-height: 44px; padding: 12px 0; display: grid;
   grid-template-columns: minmax(0, 1fr) 12px; column-gap: 12px; align-items: center; text-decoration: none; }
-#dash-root a.ja-row::after { content: ""; box-sizing: border-box; width: 8px; height: 8px;
+a.ja-row::after { content: ""; box-sizing: border-box; width: 8px; height: 8px;
   border: solid var(--color-fg-muted); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
-#dash-root summary { cursor: pointer; list-style: none; }
-#dash-root summary::-webkit-details-marker { display: none; }
-#dash-root summary::after { transform: rotate(45deg); }
-#dash-root details[open] > summary::after { transform: rotate(-135deg); }
-#dash-root .ja-main { min-width: 0; }
-#dash-root .ja-main > span { display: block; }
-#dash-root .ja-what { font-weight: 600; }
-#dash-root .ja-sub { color: var(--color-fg-muted); font-size: 0.875rem; }
-#dash-root .ja-top { display: flex !important; justify-content: space-between; align-items: baseline; gap: 12px; }
-#dash-root .ja-top > :first-child { min-width: 0; }
-#dash-root .ja-top > .ja-sub { flex: none; white-space: nowrap; }
-#dash-root .ja-open { padding: 0 0 16px; }
-#dash-root .ja-fold { padding: 0 16px; scroll-margin-top: 76px; }
-#dash-root #next-up { scroll-margin-top: 76px; }
-#dash-root .ja-fold > summary { grid-template-columns: 36px minmax(0, 1fr) auto 12px; min-height: 68px; }
-#dash-root .ja-ico { width: 36px; height: 36px; border-radius: 11px; display: inline-flex; align-items: center;
+summary { cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::after { transform: rotate(45deg); }
+details[open] > summary::after { transform: rotate(-135deg); }
+.ja-main { min-width: 0; }
+.ja-main > span { display: block; }
+.ja-what { font-weight: 600; }
+.ja-sub { color: var(--color-fg-muted); font-size: 0.875rem; }
+.ja-top { display: flex !important; justify-content: space-between; align-items: baseline; gap: 12px; }
+.ja-top > :first-child { min-width: 0; }
+.ja-top > .ja-sub { flex: none; white-space: nowrap; }
+.ja-open { padding: 0 0 16px; }
+.ja-fold { padding: 0 16px; scroll-margin-top: 76px; }
+#next-up { scroll-margin-top: 76px; }
+.ja-fold > summary { grid-template-columns: 36px minmax(0, 1fr) auto 12px; min-height: 68px; }
+.ja-ico { width: 36px; height: 36px; border-radius: 11px; display: inline-flex; align-items: center;
   justify-content: center; font-size: 18px; background: var(--tint); color: var(--ink); }
-#dash-root .ja-fold > summary .ja-n { font-size: 1.125rem; font-weight: 700; }
-#dash-root .ja-facts { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 6px 12px; margin: 0;
+.ja-fold > summary .ja-n { font-size: 1.125rem; font-weight: 700; }
+.ja-facts { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 6px 12px; margin: 0;
   padding-top: 12px; border-top: 1px solid var(--color-border-line); font-size: 0.875rem; }
-#dash-root .ja-facts dt { color: var(--color-fg-muted); }
-#dash-root .ja-facts dd { margin: 0; }
-#dash-root .ja-facts a { display: inline-flex; align-items: center; min-height: 44px; }
-#dash-root .ja-steps { list-style: none; margin: 10px 0 0; padding: 0 0 0 12px; font-size: 0.875rem;
+.ja-facts dt { color: var(--color-fg-muted); }
+.ja-facts dd { margin: 0; }
+.ja-facts a { display: inline-flex; align-items: center; min-height: 44px; }
+.ja-steps { list-style: none; margin: 10px 0 0; padding: 0 0 0 12px; font-size: 0.875rem;
   border-left: 2px solid var(--color-border-line); }
-#dash-root .ja-steps > li { padding: 5px 0; }
-#dash-root .ja-steps li > span { display: block; }
-#dash-root .ja-problems { margin: 4px 0; padding-left: 1.2em; font-size: 0.875rem; }
-#dash-root .ja-problems li { margin-top: 4px; }
-#dash-root .ja-fix { color: var(--color-fg-muted); }
-#dash-root .ja-empty { text-align: center; padding: 32px 20px; }
-#dash-root .ja-empty .ja-ico { width: 52px; height: 52px; border-radius: 16px; font-size: 26px; margin-bottom: 8px; }
-@media (max-width: 345px) { #dash-root .ja-tab { font-size: 0.8125rem; padding: 4px 3px; } }
+.ja-steps > li { padding: 5px 0; }
+.ja-steps li > span { display: block; }
+.ja-problems { margin: 4px 0; padding-left: 1.2em; font-size: 0.875rem; }
+.ja-problems li { margin-top: 4px; }
+.ja-fix { color: var(--color-fg-muted); }
+.ja-empty { text-align: center; padding: 32px 20px; }
+.ja-empty .ja-ico { width: 52px; height: 52px; border-radius: 16px; font-size: 26px; margin-bottom: 8px; }
+@media (max-width: 345px) { .ja-tab { font-size: 0.8125rem; padding: 4px 3px; } }
 @media (hover: hover) {
-  #dash-root :is(.ja-split > button, .ja-now > button, .ja-btn, .ja-chip, .ja-only):hover { filter: brightness(0.95); }
+  :is(.ja-split > button, .ja-now > button, .ja-btn, .ja-chip, .ja-only):hover { filter: brightness(0.95); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  #dash-root :is(.ja-tab, .ja-chip, .ja-col) { transition: background-color 0.15s; }
+  :is(.ja-tab, .ja-chip, .ja-col) { transition: background-color 0.15s; }
 }
 @media (forced-colors: active) {
-  #dash-root :is(.ja-split i, .ja-col .plot i, .ja-dot, .ja-chip::before, .ja-badge) { forced-color-adjust: none; }
-  #dash-root .ja-tab[aria-selected="true"] { outline: 2px solid; }
+  :is(.ja-split i, .ja-col .plot i, .ja-dot, .ja-chip::before, .ja-badge) { forced-color-adjust: none; }
+  .ja-tab[aria-selected="true"] { outline: 2px solid; }
 }
 </style>
-
+</head>
+<body>
 <div class="ja">
   <header id="ja-top">
     <h1>Job applications</h1>
@@ -249,7 +297,7 @@
   </section>
 
   <section class="ja-panel" id="applications" role="tabpanel" aria-labelledby="tab-applications" hidden>
-    <input type="search" class="ja-search" data-search="q" placeholder="Search company, role or city"
+    <input type="search" class="ja-search" id="app-search" placeholder="Search company, role or city"
       aria-label="Search applications" autocomplete="off">
     <div class="ja-stack" data-draw="app-only"></div>
     <div class="ja-strip" role="group" aria-label="Applications by status" data-draw="app-filters"></div>
@@ -267,7 +315,7 @@
       <summary data-draw="s-excluded"></summary>
       <div class="ja-open">
         <p class="ja-quiet">By your decision or your rules. To change one, tell Claude.</p>
-        <input type="search" class="ja-search" data-search="xq" placeholder="Search employer or reason"
+        <input type="search" class="ja-search" id="excl-search" placeholder="Search employer or reason"
           aria-label="Search excluded employers" autocomplete="off">
         <p class="ja-quiet" role="status" data-draw="excl-count"></p>
         <ul class="ja-list" data-draw="excl-rows"></ul>
@@ -276,10 +324,6 @@
     <details class="ja-card ja-fold" id="steps">
       <summary data-draw="s-steps"></summary>
       <div class="ja-open" data-draw="step-rows"></div>
-    </details>
-    <details class="ja-card ja-fold" id="sessions">
-      <summary data-draw="s-sessions"></summary>
-      <div class="ja-open" data-draw="session-rows"></div>
     </details>
     <details class="ja-card ja-fold" id="claude">
       <summary data-draw="s-claude"></summary>
@@ -292,287 +336,207 @@
   </section>
 </div>
 
+<script type="application/json" id="ja-data">{{DATA}}</script>
 <script>
-// A new element: its tag, its classes, then its children (texts go in as text, never as markup; an empty one is left
-// out).
+// dashboard_data.py works out DATA. Here is what depends on the reader's own day and clock, and the drawing.
+const DATA = JSON.parse(document.getElementById('ja-data').textContent);
+const byId = (id) => document.getElementById(id);
+
+// --- making elements ---
+
+const something = (kids) => kids.filter((k) => k !== '' && k !== null && k !== undefined);
+// A new element: its tag, its classes, then its children. A text goes in as text, never as markup; an empty one is
+// left out.
 const el = (tag, cls, ...kids) => {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
-  n.append(...kids.filter((k) => k !== '' && k !== null && k !== undefined));
+  n.append(...something(kids));
   return n;
 };
 const webLink = (url) => (/^https?:\/\//.test(url || '') ? url : '');
 const anchor = (url, cls, ...kids) => {
   const a = el('a', cls, ...kids);
-  a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+  Object.assign(a, {href: url, target: '_blank', rel: 'noopener noreferrer'});
   return a;
 };
+const button = (cls, onClick, ...kids) => {
+  const b = el('button', cls, ...kids);
+  b.type = 'button';
+  b.addEventListener('click', onClick);
+  return b;
+};
 // A row that unfolds: the browser's own details element, so a tap, Enter and Space all open it.
-const unfold = (cls, summary, ...body) => el('details', cls, el('summary', '', summary), el('div', 'ja-open', ...body));
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`;
+const unfold = (summary, ...body) => el('details', '', el('summary', '', summary), el('div', 'ja-open', ...body));
 
-// Days as "2026-01-08" texts. The viewer's own day, so a page opened on Monday after a Friday export says what is due
-// or late now.
+// The signs, drawn as lines on 24 x 24: a status is its sign and its word, the colour only repeats them.
+const RING = 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0';
+const SIGNS = {
+  check: 'M5 13l4.5 4.5L19 7', cross: 'M6 6l12 12M18 6L6 18', clock: RING + 'M12 7v5.5l3.5 2',
+  dots: 'M5 12h.01M12 12h.01M19 12h.01', bar: 'M5 12h14', arrow: 'M5 12h14M13 6l6 6-6 6',
+  pen: 'M4 20l1-5L16 4l4 4L9 19z', ask: 'M8.5 9a3.5 3.5 0 1 1 5 3.2c-1 .6-1.5 1.2-1.5 2.3M12 19h.01',
+  key: 'M13.2 10.8L4 20M7 17l3 3M20 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0', ban: RING + 'M6 6l12 12',
+  list: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
+  spark: 'M12 3v18M3 12h18M6 6l12 12M18 6L6 18', run: 'M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5'};
+const sign = (name) => {
+  const make = (tag, attrs) => {
+    const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v));
+    return n;
+  };
+  const svg = make('svg', {viewBox: '0 0 24 24', 'aria-hidden': 'true'});
+  svg.append(make('path', {d: SIGNS[name]}));
+  return svg;
+};
+const dot = (part) => el('span', 'ja-dot t-' + part.tone, sign(part.sign));
+const pill = (word, tone, name) => el('span', 'ja-pill t-' + tone, sign(name), word);
+
+// --- words ---
+
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+// A text as the search boxes compare it: any case, accents aside, the Turkish i's one letter.
+const FOLDED = {'\u0131': 'i', '\u00f8': 'o', '\u0142': 'l', '\u0111': 'd', '\u00f0': 'd', '\u00fe': 'th',
+                '\u00e6': 'a', '\u00df': 'ss'};
+const plain = (s) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+  .replace(/[\u0131\u00f8\u0142\u0111\u00f0\u00fe\u00e6\u00df]/g, (c) => FOLDED[c]);
+const matches = (q, ...texts) => plain(texts.join(' ')).includes(plain(q.trim()));
+
+// Days are "2026-01-08" texts, by the reader's own day: a page opened on Monday says what is late on Monday.
 const pad = (n) => String(n).padStart(2, '0');
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-window.jaToday = () => ymd(new Date());
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const today = () => ymd(new Date());
+const DAY_MS = 864e5;
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const isDay = (s) => /^\d{4}-\d\d-\d\d$/.test(s || '');
-const daysTo = (s) => Math.round((Date.parse(s + 'T00:00:00Z') - Date.parse(window.jaToday() + 'T00:00:00Z')) / 864e5);
-// "Fri 8 Jan", with its year once it is over half a year away; a text that is no day stays as it is.
-const sayDay = (s) => {
-  if (!isDay(s)) return String(s || '');
-  const d = new Date(s + 'T12:00:00Z');
-  return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`
-    + (Math.abs(daysTo(s)) > 182 ? ' ' + d.getUTCFullYear() : '');
+const atMidnight = (day) => Date.parse(day + 'T00:00:00Z');
+const daysTo = (day) => Math.round((atMidnight(day) - atMidnight(today())) / DAY_MS);
+const addDays = (day, n) => new Date(atMidnight(day) + n * DAY_MS).toISOString().slice(0, 10);
+// "Fri 8 Jan", with its year once it is over half a year away.
+const sayDay = (day) => {
+  if (!day) return '';
+  const d = new Date(atMidnight(day));
+  const year = Math.abs(daysTo(day)) > 182 ? ' ' + d.getUTCFullYear() : '';
+  return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${year}`;
 };
 // "today", "in 11 days", "3 weeks ago".
-const sayAway = (s) => {
-  if (!isDay(s)) return '';
-  const n = daysTo(s);
+const sayAway = (day) => {
+  const n = daysTo(day);
   if (Math.abs(n) < 2) return ['yesterday', 'today', 'tomorrow'][n + 1];
   const far = Math.abs(n) < 14 ? `${Math.abs(n)} days` : `${Math.round(Math.abs(n) / 7)} weeks`;
   return n > 0 ? 'in ' + far : far + ' ago';
 };
 // A record's time ("2026-01-08 14:25"): the hour alone when it is today's.
-const sayStamp = (s) => {
-  const [d, t] = String(s || '').split(' ');
-  return isDay(d) && t ? (d === window.jaToday() ? t : `${sayDay(d)} ${t}`) : String(s || '');
+const sayStamp = (time) => {
+  const [day, hour] = time.split(' ');
+  return day === today() ? hour : `${sayDay(day)} ${hour}`;
 };
+const dayMonth = (day) => [Number(day.slice(8)), MONTHS[Number(day.slice(5, 7)) - 1]];
+const byText = (key) => (x, y) => key(x).localeCompare(key(y));
 
-dash.loader('calendar', {
-  description: 'Google Calendar events as rows: id, start, end, all-day flag, title, color, where, links, job.',
-  fn: ({answer}) => {
-    const a = typeof answer === 'string' ? JSON.parse(answer) : answer;
-    if (a && a.error) throw new Error(String(a.error.message || a.error));
-    return ((a && a.events) || []).map((e) => ({
-      id: e.id, start: (e.start && (e.start.dateTime || e.start.date)) || '',
-      end: (e.end && (e.end.dateTime || e.end.date)) || '',
-      all_day: !!(e.start && e.start.date), title: e.summary || '', color: e.colorId || '', where: e.location || '',
-      meet: (e.conferenceData && e.conferenceData.videoEntryPoint && e.conferenceData.videoEntryPoint.uri)
-        || e.conferenceUrl || e.hangoutLink || '',
-      link: e.htmlLink || '', job: ((e.description || '').match(/\[job-search: ([^\s\]]+)/) || [])[1] || '',
-    }));
-  },
-});
+// --- the data for today ---
 
-// A list of job ids in a row: a list, or its JSON text ('["J1","J2"]'), as an older runtime handed it. Seen 19 Nov:
-// `.map` on the text emptied Do now, Sessions and Hiring steps.
-window.jaIds = (v) => {
-  if (Array.isArray(v)) return v.map(String);
-  const s = v == null ? '' : String(v).trim();
-  if (!s) return [];
-  if (s.startsWith('[')) {
-    try { const a = JSON.parse(s); return Array.isArray(a) ? a.map(String) : []; } catch (e) { return []; }
+const APPS = new Map(DATA.applications.map((a) => [a.id, a]));
+const LOGINS = new Map(DATA.logins.map((l) => [l.id, l]));
+const appName = (a) => a.company + ' – ' + a.role;
+
+// The calendar's events that are not over, soonest first, by the reader's clock; none of a job that ended.
+const EVENTS = DATA.events.filter((e) => !(APPS.get(e.job) || {}).ended).map((e) => {
+  const allDay = !e.start.includes('T');
+  const start = allDay ? '' : new Date(e.start);
+  const end = e.end && !allDay ? new Date(e.end) : null;
+  // An all-day event's end is the day after it.
+  const over = e.end && (allDay ? e.end <= today() : end <= new Date());
+  return {id: e.id, job: e.job, title: e.title, where: e.where, link: e.link, over,
+          day: allDay ? e.start : ymd(start), time: allDay ? '' : hm(start) + (end ? '–' + hm(end) : '')};
+}).filter((e) => !e.over).sort(byText((e) => e.day + e.time));
+
+// What a thing to do is today. Past its day it is late; a task due by tomorrow is urgent, and a to-do with a day is a
+// task. A sign-in goes by the end of its posting: urgent within its last 24 hours.
+const kindToday = ({kind, due, ends}) => {
+  if (ends) {
+    const left = new Date(ends) - new Date();
+    return left <= 0 ? 'late' : left <= DAY_MS ? 'urgent' : kind;
   }
-  return s.split(',').map((x) => x.trim()).filter(Boolean);
+  if (!due || kind === 'working' || kind === 'queued') return kind;
+  if (due < today()) return 'late';
+  return ['task', 'todo'].includes(kind) && due <= addDays(today(), 1) ? 'urgent' : kind === 'todo' ? 'task' : kind;
 };
-// The export's rule (export_dashboard.kind_by_due): a due date that passed is late, never urgent; a to-do with a
-// due date is a task; a task due today or tomorrow is urgent.
-window.jaKindByDue = (kind, due, today) => {
-  if (due && due < today && kind !== 'working' && kind !== 'queued' && kind !== 'session') return 'late';
-  if (due && kind === 'todo') kind = 'task';  // a dated to-do is a task on a deadline
-  const next = new Date(today + 'T12:00:00');
-  next.setDate(next.getDate() + 1);
-  return kind === 'task' && due && due <= ymd(next) ? 'urgent' : kind;
-};
-// A sign-in ask whose posting ends (export_dashboard.py, 0.89.0): late once the end passed, urgent within 24 hours
-// of it, else its own kind, placed right after the Urgent rows.
-window.jaKindByEnd = (kind, ends, now) => {
-  const left = new Date(ends) - now;
-  return left <= 0 ? 'late' : left <= 24 * 3600 * 1000 ? 'urgent' : kind;
-};
-// Its text once the end passed at page time, as its kind reads it: "...: posting ends today 20:00" -> "...: posting
-// ended today 20:00".
-window.jaTextByEnd = (text, ends, now) => (new Date(ends) - now <= 0
-  ? String(text).replace(': posting ends ', ': posting ended ') : text);
-// The kinds of things to do in their order: [group, rank in the group] (export_dashboard.KINDS).
-window.jaKinds = {urgent: [0, 0], session: [1, 0], working: [2, 0], late: [3, 0], task: [3, 1], click: [3, 2],
-                  todo: [3, 3], info: [3, 4], queued: [4, 0]};
-
-dash.calc('calendar_jobs', {
-  inputs: ['calendar', 'applications', 'index'],
-  description: 'Calendar events in the job-search color or titled with the job-search prefix (both from your settings) '
-    + 'that have not ended yet, soonest first, all-day events first on their day, in local time; an event tagged with '
-    + 'a job that ended (rejected, closed, declined) is left out.',
-  fn: (calendar, applications, index) => {
-    const meta = (k, d) => ((index.find((r) => r.key === k) || {}).label || d);
-    const color = String(meta('meta:calendar_color', '3'));
-    const prefix = String(meta('meta:calendar_prefix', 'Job search ·'));
-    const over = new Set(applications.filter((a) => a.ended === 'yes'
-      || ['Rejected', 'Closed', 'Declined'].includes(a.stage)).map((a) => a.id));
-    return calendar
-      .filter((e) => e.color === color || e.title.startsWith(prefix) || !!e.job)
-      .filter((e) => !(e.job && over.has(e.job)))
-      // An all-day event's end is the next day's date (exclusive): it ends at that local midnight.
-      .filter((e) => !e.end || new Date(e.all_day ? e.end + 'T00:00:00' : e.end) > new Date())
-      .map((e) => {
-        // A location that is only a web address is the call's link; a call with a meeting link and no place reads
-        // "Video call", so the place is never empty for a call.
-        const url = /^https?:\/\/\S+$/.test(String(e.where || '').trim());
-        const meet = e.meet || (url ? String(e.where).trim() : '');
-        // The viewer's own clock: an event stored with another offset (an invitation from London) shows local time.
-        const at = (s) => hm(new Date(s));
-        return {id: e.id, job: e.job, day: e.all_day ? e.start.slice(0, 10) : ymd(new Date(e.start)),
-                time: e.all_day ? '' : at(e.start) + (e.end ? '–' + at(e.end) : ''),
-                title: e.title.startsWith(prefix) ? e.title.slice(prefix.length).trim() : e.title,
-                where: url || !e.where ? (meet ? 'Video call' : '') : e.where, link: meet || e.link};
-      })
-      .sort((x, y) => (x.day + x.time).localeCompare(y.day + y.time));
-  },
+const TO_DO = DATA.actions.map((x) => {
+  const [app, login] = [APPS.get(x.app), LOGINS.get(x.login)];
+  const several = (x.apps || []).map((id) => appName(APPS.get(id)));
+  const more = several.length > 6 ? ` and ${several.length - 6} more` : '';
+  const whose = several.length ? several.slice(0, 6).join('; ') + more
+    : app ? appName(app) : login ? login.name : '';
+  return {...x, kind: kindToday(x), link: x.link || (login ? login.link : ''), for: whose};
 });
+// Urgent first, then a sign-in whose posting ends, then the rest; each group in the order it came.
+const urgency = (r) => (r.kind === 'urgent' || r.ends && r.kind !== 'late' ? 0 : 1);
+const FOR_CLAUDE = TO_DO.filter((r) => ['working', 'queued'].includes(r.kind));
+const FOR_YOU = TO_DO.filter((r) => !FOR_CLAUDE.includes(r)).sort((x, y) => urgency(x) - urgency(y));
+const QUESTIONS = FOR_YOU.filter((r) => r.kind === 'info');
+const TASKS = FOR_YOU.filter((r) => r.kind !== 'info');
 
-dash.calc('do_now', {
-  inputs: ['actions', 'applications', 'logins'],
-  description: 'Each action with the application or login it belongs to, looked up by id; its kind worked out again '
-    + 'for today from its due date (past due: late; a task due today or tomorrow: urgent), or for a sign-in whose '
-    + 'posting ends from that end (past: late; within 24 hours: urgent; else right after the urgent rows), in order.',
-  fn: (actions, applications, logins) => {
-    const app = new Map(applications.map((a) => [a.id, a]));
-    const login = new Map(logins.map((l) => [l.id, l]));
-    const today = window.jaToday();
-    const now = new Date();
-    const order = (k) => window.jaKinds[k] || [3, 5];
-    // A sign-in ask whose posting ends and is not urgent yet: in the Urgent group, after its rows (as the export).
-    const group = (r) => (r.ends && r.kind !== 'urgent' && r.kind !== 'late' ? 0 : order(r.kind)[0]);
-    return actions.map((x, i) => {
-      const a = app.get(x.app);
-      const l = login.get(x.login);
-      // A row for several applications (Claude's next) names each, the first six in full.
-      const many = window.jaIds(x.apps).map((id) => app.get(id)).filter(Boolean)
-        .map((j) => j.company + ' – ' + j.role);
-      const kind = x.ends ? window.jaKindByEnd(x.kind, x.ends, now) : window.jaKindByDue(x.kind, x.due || '', today);
-      return {key: x.key, due: x.due || '', kind, ends: x.ends || '', rank: Number(x.rank) || 0, where: x.where || '',
-              text: x.ends ? window.jaTextByEnd(x.text, x.ends, now) : x.text,
-              link: x.link || (l ? l.link : ''), login: x.login || '', at: i,
-              // A job site's own sign-in row, of no application (never a connector's): the site's name, and how many
-              // applications wait on it.
-              site: l && !a && !many.length && l.kind !== 'connector' ? l.name : '', jobs: l ? Number(l.jobs) || 0 : 0,
-              for: many.length ? many.slice(0, 6).join('; ') + (many.length > 6 ? ` and ${many.length - 6} more` : '')
-                : a ? a.company + ' – ' + a.role : l ? l.name : (x.for || '')};
-    // The export's order inside each group; a row whose kind changed today moves to its new group.
-    }).sort((x, y) => group(x) - group(y) || x.at - y.at);
-  },
+// Each hiring step with its company and its state today. rank: 0 ahead, 1 a wait on the employer, 2 behind.
+const STEPS = DATA.steps.map((s) => {
+  const ids = [s.app, ...s.also];  // two applications can share one process
+  const app = APPS.get(s.app) || {};
+  const others = s.also.map((id) => APPS.get(id)).filter(Boolean).map((a) => a.role);
+  const last = s.date > s.due ? s.date : s.due;
+  const ahead = ['upcoming', 'proposed'].includes(s.state);
+  const st = ahead && last && last < today() ? 'past' : s.state;
+  const time = (s.time || '').replace('-', '–');
+  const held = s.done && s.done !== s.date ? ' ' + sayDay(s.done) : '';
+  const due = s.due && s.due !== s.date ? 'due ' + sayDay(s.due) : '';
+  return {...s, ids, st, time, when: something([sayDay(s.date) + (time ? ' ' + time : ''), due]).join(', '),
+    company: (app.company || '') + (others.length ? ': ' + something([app.role, ...others]).join('; ') : ''),
+    state: st === 'done' ? 'Done' + held : st === 'proposed' && !last ? 'Proposed, no date yet'
+      : st[0].toUpperCase() + st.slice(1),
+    awaits: s.awaits || '', since: s.since || '',
+    rank: st === 'past' || !ahead && st !== 'waiting' && !(st === 'done' && s.awaits) ? 2 : ahead ? 0 : 1};
 });
-
-// A step's detail names its date, time and done day again ("2026-12-04 10:00-10:30, done 2026-12-04, Jane Doe"): the
-// time is read from it, the rest kept as the note ("Jane Doe").
-const AT = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d(?: ?[-–] ?\d\d:\d\d)?)$/;
-const stepNote = (s) => {
-  const parts = String(s.detail || '').split(', ').filter(Boolean);
-  const at = parts.map((p) => p.match(AT)).find((m) => m && m[1] === s.date);
-  const said = [s.date, at ? at[0] : '', s.due ? 'due ' + s.due : '', s.done ? 'done ' + s.done : '', s.state];
-  return {time: at ? at[2].replace(/ ?- ?/, '–') : '', note: parts.filter((p) => !said.includes(p)).join(', ')};
-};
-dash.calc('steps_view', {
-  inputs: ['steps', 'applications'],
-  description: 'Each hiring step with its company, looked up by the application id, and its state in words for today '
-    + '(an upcoming step whose day and due passed is past); upcoming and proposed first, then waits on an employer, '
-    + 'then the steps behind, the latest first.',
-  fn: (steps, applications) => {
-    const app = new Map(applications.map((a) => [a.id, a]));
-    const today = window.jaToday();
-    const RANK = {upcoming: 0, proposed: 0, waiting: 1};
-    return steps.map((s) => {
-      const a = app.get(s.app) || {};
-      // A shared process (the same steps for two applications): the row names every role on it.
-      const ids = [s.app].concat(window.jaIds(s.also));
-      const also = ids.slice(1).map((id) => (app.get(id) || {}).role).filter(Boolean);
-      const last = [s.date || '', s.due || ''].sort().pop();
-      let st = s.state || 'past';
-      if ((st === 'upcoming' || st === 'proposed') && last && last < today) st = 'past';
-      const {time, note} = stepNote(s);
-      const state = st === 'done' ? 'Done' + (s.done && s.done !== s.date ? ' ' + sayDay(s.done) : '')
-        : st === 'proposed' && !last ? 'Proposed, no date yet'
-        : st.charAt(0).toUpperCase() + st.slice(1);
-      const on = s.date ? sayDay(s.date) + (time ? ' ' + time : '') : '';
-      return {key: s.key, apps: ids, st, date: s.date || '', due: s.due || '', time, done: s.done || '',
-              when: [on, s.due && s.due !== s.date ? 'due ' + sayDay(s.due) : ''].filter(Boolean).join(', '),
-              sortBy: st === 'upcoming' || st === 'proposed' ? (s.due || s.date || '') : (s.date || ''),
-              company: (a.company || '') + (also.length ? ': ' + [a.role].concat(also).filter(Boolean).join('; ') : ''),
-              step: s.step, note, state, awaits: s.awaits || '', since: s.since || '',
-              // A done step that still awaits the employer's answer is a wait, not a step behind.
-              rank: st in RANK ? RANK[st] : st === 'done' && s.awaits ? 1 : 2};
-      // What is ahead, the nearest due or date first (no date last); what is behind, the latest first.
-    }).sort((x, y) => x.rank - y.rank || (x.rank === 2 ? y.date.localeCompare(x.date)
-      : (x.sortBy === '') - (y.sortBy === '') || x.sortBy.localeCompare(y.sortBy)));
-  },
-});
-
-dash.calc('sessions_view', {
-  inputs: ['sessions', 'applications'],
-  description: 'Each session with the applications it works on, looked up by id: the ones that wait on the person '
-    + 'first, in the order to answer them.',
-  fn: (sessions, applications) => {
-    const app = new Map(applications.map((a) => [a.id, a]));
-    return sessions.map((s) => ({id: s.id, rank: Number(s.rank) || 0, state: s.state, title: s.title,
-      waits: s.waits || '',
-      jobs: window.jaIds(s.apps).map((id) => app.get(id)).filter(Boolean)
-        .map((a) => a.company + ' – ' + a.role).join('; '),
-      why: s.why || '', since: s.since || '', link: s.link || ''}));
-  },
-});
-
-// A job's steps, the first one first (its own and a shared process's); one with no date yet is the last.
+// The first one first; one with no date yet is the last.
 const inOrder = (steps) => steps.slice().sort((x, y) => (x.date || x.due || '9').localeCompare(y.date || y.due || '9')
   || x.key.localeCompare(y.key, 'en', {numeric: true}));
-dash.calc('active', {
-  inputs: ['applications', 'steps_view', 'calendar_jobs'],
-  description: 'The processes that move, the next step first: {moving, held}. moving: every one in Moving forward, and '
-    + 'any other running application with a step or a calendar event ahead; a calendar event is the step of its job on '
-    + 'its day, else a step of its own; an event of no job is a row of its own. held: Waiting after a step. A shared '
-    + 'process is one row with every role.',
-  fn: (applications, steps, events) => {
-    const today = window.jaToday();
-    const running = new Map(applications.filter((a) => a.ended !== 'yes').map((a) => [a.id, a]));
-    const seen = new Set();
-    const shown = new Set();
-    const moving = [];
-    const held = [];
-    const step = (s) => {
-      const day = s.date && s.date >= today ? s.date : s.due || s.date;
-      return {step: s.step, day, time: day === s.date ? s.time : '', due: day === s.due && day !== s.date,
-              proposed: s.st === 'proposed', where: '', link: ''};
-    };
-    running.forEach((a) => {
-      if (seen.has(a.id)) return;
-      const ids = new Set([a.id]);
-      const mine = () => steps.filter((s) => s.apps.some((id) => ids.has(id)));
-      mine().forEach((s) => s.apps.filter((id) => running.has(id)).forEach((id) => ids.add(id)));
-      const apps = [...ids].map((id) => running.get(id));
-      const has = (stage) => apps.some((x) => x.stage === stage);
-      const next = mine().filter((s) => s.rank === 0).map(step);
-      const own = events.filter((e) => ids.has(e.job));
-      if (!has('Moving forward') && !has('Waiting after a step') && !next.length && !own.length) return;
-      own.forEach((e) => {
-        shown.add(e.id);
-        const s = next.find((x) => x.day === e.day && !x.event);
-        if (s) Object.assign(s, {event: true, time: e.time || s.time, where: e.where, link: e.link});
-        else next.push({step: e.title, day: e.day, time: e.time, where: e.where, link: e.link, event: true});
-      });
-      next.sort((x, y) => (x.day || '9').localeCompare(y.day || '9') || (x.time || '').localeCompare(y.time || ''));
-      ids.forEach((id) => seen.add(id));
-      const row = {key: a.id, ids: [...ids], company: a.company,
-                   role: apps.map((x) => x.role).filter(Boolean).join('; '), next,
-                   steps: inOrder(mine())};
-      (has('Moving forward') || next.length ? moving : held).push(row);
-    });
-    events.filter((e) => !shown.has(e.id)).forEach((e) => moving.push({key: e.id, company: '', role: '', steps: [],
-      next: [{step: e.title, day: e.day, time: e.time, where: e.where, link: e.link, event: true}]}));
-    const at = (r) => (r.next[0] ? (r.next[0].day || '9') + (r.next[0].time || '') : '99');
-    const since = (r) => r.steps.map((s) => s.since || s.date).sort().pop() || '';
-    return {moving: moving.sort((x, y) => at(x).localeCompare(at(y))),
-            held: held.sort((x, y) => since(y).localeCompare(since(x)))};
-  },
-});
 
-const PAGE = 30;  // rows of the applications shown at once
-// only: a list that came from Overview ({label, test}); week: the column of the chart whose numbers show (7: the last).
-window.jaState = {tab: 'overview', stage: 'open', only: null, week: 7, q: '', xq: '', shown: PAGE, at: {}};
-const KIND = {urgent: 'Urgent', task: 'Task', click: 'Click', todo: 'To do', info: 'Question', late: 'Past due',
-              session: 'Answer first', working: 'In progress', queued: "Claude's next"};
+// The processes that move, the next step first. moving: every one in Moving forward, and any other running application
+// with a step or an event ahead; an event of no job is a row of its own. held: Waiting after a step. A shared process
+// is one row with every role.
+const aheadOf = (s) => {
+  const day = s.date >= today() ? s.date : s.due || s.date;
+  return {step: s.step, day, time: day === s.date ? s.time : '', due: day === s.due && day !== s.date,
+          proposed: s.st === 'proposed', where: '', link: ''};
+};
+const nextKey = (n) => (n.day || '9') + (n.time || '');
+const PROCESSES = (() => {
+  const [moving, held, seen, shown] = [[], [], new Set(), new Set()];
+  const running = new Map([...APPS].filter(([, a]) => !a.ended));
+  running.forEach((app) => {
+    if (seen.has(app.id)) return;
+    const shared = STEPS.filter((s) => s.ids.includes(app.id)).flatMap((s) => s.ids);
+    const ids = [...new Set([app.id, ...shared])].filter((id) => running.has(id));
+    const apps = ids.map((id) => running.get(id));
+    const steps = STEPS.filter((s) => s.ids.some((id) => ids.includes(id)));
+    const next = steps.filter((s) => s.rank === 0).map(aheadOf);
+    // A calendar event is the step of its job on its day, else a step of its own.
+    EVENTS.filter((e) => ids.includes(e.job)).forEach((e) => {
+      shown.add(e.id);
+      const step = next.find((x) => x.day === e.day && !x.event);
+      if (step) Object.assign(step, {event: true, time: e.time || step.time, where: e.where, link: e.link});
+      else next.push({...e, step: e.title, event: true});
+    });
+    const inStage = (stage) => apps.some((a) => a.stage === stage);
+    const goes = inStage('Moving forward') || next.length;
+    if (!goes && !inStage('Waiting after a step')) return;
+    ids.forEach((id) => seen.add(id));
+    (goes ? moving : held).push({ids, company: app.company, next: next.sort(byText(nextKey)), steps: inOrder(steps)});
+  });
+  EVENTS.filter((e) => !shown.has(e.id))
+    .forEach((e) => moving.push({ids: [], company: '', steps: [], next: [{...e, step: e.title}]}));
+  return {moving, held};
+})();
+
+// --- the statuses ---
+
 // Each status with its word, its tone and its sign, in the filters' order.
 const STAGES = {'Moving forward': ['Moving forward', 'go', 'arrow'],
                 'Waiting after a step': ['Waiting after a step', 'pos', 'check'],
@@ -588,100 +552,69 @@ const RESULTS = [
   {key: 'awaiting', word: 'Awaiting answer', tone: 'wait', sign: 'clock',
    stages: ['Waiting for reply', 'No answer']},
   {key: 'negative', word: 'Negative', tone: 'neg', sign: 'cross', stages: ['Rejected', 'Closed']},
-  {key: 'withdrawn', word: 'Withdrawn by you', tone: 'off', sign: 'bar', stages: ['Declined'], rare: true},
-  {key: 'other', word: 'Another status', tone: 'warn', sign: 'dots', stages: [], rare: true}];
-const resultOf = (r) => RESULTS.find((x) => x.stages.includes(r.stage)) || RESULTS[RESULTS.length - 1];
-const LOGIN = {'needs-sign-up': ['Needs sign-up', 'warn', 'pen'], expired: ['Signed out', 'warn', 'bar'],
-               'needs-sign-in': ['Needs sign-in', 'warn', 'bar'], 'needs-reconnect': ['Reconnect', 'neg', 'cross'],
-               blocked: ['Blocked', 'neg', 'cross'], 'signed-in': ['Signed in', 'pos', 'check'],
-               connected: ['Connected', 'pos', 'check'], unknown: ['Not checked', 'off', 'dots'],
-               'not-signed-in': ['Not signed in', 'off', 'bar']};
-// A login needs the person when the export says so (a connector, a site) and something waits on it: a site signed out
-// that no application waits for is no work of theirs.
-const LOGIN_GROUPS = [['Needs you', 'needs'], ['Signed out, nothing waits on them', 'idle'], ['Signed in', 'signed-in'],
-                      ['Connected', 'connected'], ['Not signed in', 'not-signed-in']];
-const loginGroup = (r) => (r.needs === 'yes' ? (r.kind === 'connector' || Number(r.jobs) ? 'needs' : 'idle')
-  : ['signed-in', 'connected'].includes(r.status) ? r.status : 'not-signed-in');
-const SESSION_GROUPS = [['Wait on you', 'you'], ['Work alone', 'ready'], ['Done', 'done']];
+  {key: 'withdrawn', word: 'Withdrawn by you', tone: 'off', sign: 'bar', stages: ['Declined']}];
 
-// The signs, drawn as lines on 24 x 24: a status is its sign and its word, the colour only repeats them.
-const RING = 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0';
-const SIGNS = {
-  check: 'M5 13l4.5 4.5L19 7', cross: 'M6 6l12 12M18 6L6 18', clock: RING + 'M12 7v5.5l3.5 2',
-  dots: 'M5 12h.01M12 12h.01M19 12h.01', bar: 'M5 12h14', arrow: 'M5 12h14M13 6l6 6-6 6',
-  pen: 'M4 20l1-5L16 4l4 4L9 19z', ask: 'M8.5 9a3.5 3.5 0 1 1 5 3.2c-1 .6-1.5 1.2-1.5 2.3M12 19h.01',
-  key: 'M13.2 10.8L4 20M7 17l3 3M20 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0', ban: RING + 'M6 6l12 12',
-  list: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01', chat: 'M4 5h16v11H10l-5 4v-4H4z',
-  spark: 'M12 3v18M3 12h18M6 6l12 12M18 6L6 18', run: 'M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5'};
-const sign = (name) => {
-  const make = (tag, attrs) => {
-    const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
-    Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v));
-    return n;
-  };
-  const svg = make('svg', {viewBox: '0 0 24 24', 'aria-hidden': 'true'});
-  svg.append(make('path', {d: SIGNS[name]}));
-  return svg;
+// Percents as texts that add up to 100: rounded down, then the points left go to the parts under one, which read "<1%",
+// and to the largest rests. A part beside such a one never reads "100%".
+const shares = (ns) => {
+  const all = ns.reduce((s, n) => s + n, 0);
+  if (!all) return ns.map(() => '0%');
+  const pcs = ns.map((n) => Math.floor(n * 100 / all));
+  const small = (i) => ns[i] > 0 && ns[i] * 100 < all;
+  const rest = (i) => (small(i) ? all : 0) + (ns[i] * 100) % all;
+  const left = 100 - pcs.reduce((s, p) => s + p, 0);
+  ns.map((n, i) => i).sort((i, j) => rest(j) - rest(i)).slice(0, left).forEach((i) => { pcs[i] += 1; });
+  return pcs.map((p, i) => (small(i) ? '<1%' : p === 100 && ns[i] < all ? '>99%' : p + '%'));
 };
-const dot = (r) => el('span', 'ja-dot t-' + r.tone, sign(r.sign));
-const pill = (word, tone, name) => el('span', 'ja-pill t-' + tone, sign(name), word);
-const stagePill = (s) => pill(...(STAGES[s] || [s, 'off', 'dots']));
-const tap = (cls, onClick, ...kids) => {
-  const b = el('button', cls, ...kids);
-  b.type = 'button';
-  b.addEventListener('click', onClick);
-  return b;
+// The results of these applications, each with its rows and its percent; "Withdrawn" only when there is any.
+const resultsOf = (rows) => {
+  const parts = RESULTS.map((x) => ({...x, rows: rows.filter((r) => x.stages.includes(r.stage))}));
+  const pcs = shares(parts.map((p) => p.rows.length));
+  return parts.map((p, i) => ({...p, pc: pcs[i]})).filter((p) => p.key !== 'withdrawn' || p.rows.length);
 };
 
-// A list that cannot show rows says why, so a failed source never reads as "nothing to do": its line, or '' when it
-// has rows.
-const why = (d, rows, none) => (d.status === 'error' || d.status === 'declined' || d.status === 'missing'
-  ? 'Could not load this: ' + (d.message || d.status) + '.' : d.status !== 'ok' ? 'Loading.' : rows.length ? '' : none);
-// A list's items, or that line.
-const fill = (list, d, rows, none, item) => {
-  const line = why(d, rows, none);
-  list.replaceChildren(...(line ? [el('li', 'ja-quiet ja-none', line)] : rows.map(item)));
-};
-// A box that needs its data: what the data lacks in its place, else its drawing.
-const drawBox = (name, sources, draw) => dash.draw(name, (box) => {
-  const bad = sources.map((s) => why(dash.data(s), [1], '')).find(Boolean);
-  box.replaceChildren(...(bad ? [el('p', 'ja-quiet', bad)] : draw(box)).filter((k) => k !== ''));
+// --- drawing and the tabs ---
+
+const PAGE = 30;  // rows of the applications shown at once
+// only: a list that came from Overview ({label, ids}); week: the column of the chart whose numbers show (7: the last);
+// at: where the reader left each tab.
+const STATE = {tab: 'overview', stage: 'open', only: null, week: 7, q: '', shown: PAGE, at: {}};
+
+// Each part of the page has a name (data-draw) and a function that gives what it holds; one that gives nothing has
+// changed the element itself. A part that fails is a dash, and the others stay.
+const PARTS = {};
+const redraw = (...names) => names.forEach((name) => {
+  const box = document.querySelector(`[data-draw="${name}"]`);
+  try {
+    const kids = PARTS[name](box);
+    if (kids) box.replaceChildren(...something(kids));
+  } catch (e) {
+    box.textContent = '—';
+    console.error(name, e);
+  }
 });
-const rowsOf = (id) => { const d = dash.data(id); return d.status === 'ok' ? d.data : []; };
-const meta = (key) => (rowsOf('index').find((r) => r.key === key) || {}).label || '';
-const unfinished = () => /no end recorded|: (failed|stopped)\b/.test(meta('meta:run'));
+const draw = (name, part) => { PARTS[name] = part; redraw(name); };
 
-dash.draw('h-when', (p) => {
-  const mail = meta('meta:mail');
-  p.textContent = `Updated ${sayStamp(meta('meta:generated')) || '—'} · `
-    + (/^\d/.test(mail) ? 'mail checked ' + sayStamp(mail) : 'mail not checked yet')
-    + (unfinished() ? ' · the last run did not finish' : '');
-});
-
-// The tabs. Each keeps its place on the page: back on Overview, the reader is where they left it.
+const setLink = (id) => { try { history.replaceState(null, '', '#' + id); } catch (e) { /* a sandboxed frame */ } };
 const TABS = ['overview', 'for-you', 'applications', 'more'];
-const byId = (id) => document.getElementById(id);
+// Shows a tab where the reader left it, or from its top (fresh). When the tabs are at the top of the screen already,
+// it opens under them, never with the title pushed back in.
 const showTab = (id, fresh) => {
-  const st = window.jaState;
-  const y = window.scrollY || 0;
-  const head = byId('ja-top');
-  // Where the tabs are at the top already, a tab opens under them, never with the title pushed back in.
-  const top = Math.min(y, head ? head.offsetTop + head.offsetHeight + 8 || 0 : 0);
-  if (st.tab !== id) st.at[st.tab] = y;
-  const moved = st.tab !== id;
-  st.tab = id;
+  const [moved, y, head] = [STATE.tab !== id, window.scrollY, byId('ja-top')];
+  if (moved) STATE.at[STATE.tab] = y;
+  STATE.tab = id;
   TABS.forEach((t) => {
     byId(t).hidden = t !== id;
     byId('tab-' + t).setAttribute('aria-selected', String(t === id));
     byId('tab-' + t).setAttribute('tabindex', t === id ? '0' : '-1');
   });
-  dash.setLink(id);
-  if ((moved || fresh) && window.scrollTo) window.scrollTo(0, fresh ? top : Math.max(top, st.at[id] || 0));
+  setLink(id);
+  const top = Math.min(y, head.offsetTop + head.offsetHeight + 8);
+  if (moved || fresh) window.scrollTo(0, fresh ? top : Math.max(top, STATE.at[id] || 0));
 };
 TABS.forEach((t, i) => {
-  const b = byId('tab-' + t);
-  b.addEventListener('click', () => showTab(t));
-  b.addEventListener('keydown', (e) => {
+  byId('tab-' + t).addEventListener('click', () => showTab(t));
+  byId('tab-' + t).addEventListener('keydown', (e) => {
     const to = {ArrowRight: i + 1, ArrowLeft: i + TABS.length - 1, Home: 0, End: TABS.length - 1}[e.key];
     if (to === undefined) return;
     e.preventDefault();
@@ -690,75 +623,41 @@ TABS.forEach((t, i) => {
   });
 });
 
-// For you: what waits on the person and on nobody else. Not here: Claude's own work (in progress, next: under More,
-// 0.97.0) and a sign-in no application waits for (Logins, under More).
-const FOR_CLAUDE = ['working', 'queued'];
-const mine = () => rowsOf('do_now').filter((r) => !FOR_CLAUDE.includes(r.kind)
-  && !(r.site && r.kind === 'click' && !r.jobs && !r.due && !r.ends));
-const questions = () => mine().filter((r) => r.kind === 'info');
-const todos = () => mine().filter((r) => r.kind !== 'info');
+const META = DATA.meta;
+draw('h-when', () => [`Updated ${sayStamp(META.generated)} · `
+  + (META.mail ? 'mail checked ' + sayStamp(META.mail) : 'mail not checked yet')
+  + (META.unfinished ? ' · the last run did not finish' : '')]);
 
-// Overview. Sent: every application but the ones never sent; its day is the day it was sent.
-const day = (r) => String(r.applied || '').slice(0, 10);
-const sent = () => rowsOf('applications').filter((r) => r.stage !== 'Not sent');
-const shift = (s, n) => new Date(Date.parse(s + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
-// Seven days up to a day: {from, to, rows}. The 8 weeks end today, so the last one is the card "Last 7 days".
+// --- Overview ---
+
+const SENT = DATA.applications.filter((a) => a.stage !== 'Not sent');
+// Seven days up to a day: {from, to, rows}.
 const weekTo = (to) => {
-  const from = shift(to, -6);
-  return {from, to, rows: sent().filter((r) => isDay(day(r)) && day(r) >= from && day(r) <= to)};
+  const from = addDays(to, -6);
+  return {from, to, rows: SENT.filter((r) => r.applied >= from && r.applied <= to)};
 };
-const weeks = () => [7, 6, 5, 4, 3, 2, 1, 0].map((n) => weekTo(shift(window.jaToday(), -7 * n)));
-const dayMonth = (s) => [Number(s.slice(8)), MONTHS[Number(s.slice(5, 7)) - 1]];
 // "22–28 Dec", "29 Dec – 4 Jan".
 const span = ({from, to}) => {
   const [[a, m], [b, n]] = [dayMonth(from), dayMonth(to)];
   return m === n ? `${a}–${b} ${n}` : `${a} ${m} – ${b} ${n}`;
 };
-// The results of these rows: [{key, word, ..., rows, pc}]; a rare one (withdrawn) only when there is any.
-const resultsOf = (rows) => {
-  const parts = RESULTS.map((x) => Object.assign({}, x, {rows: rows.filter((r) => resultOf(r) === x)}));
-  const pcs = window.jaShares(parts.map((p) => p.rows.length));
-  return parts.map((p, i) => Object.assign(p, {pc: pcs[i]})).filter((p) => !p.rare || p.rows.length);
-};
-// Percents as texts that add up to 100: rounded down, then the points left go to the parts under one, which read "<1%",
-// and to the largest rests. A part beside such a one never reads "100%".
-window.jaShares = (ns) => {
-  const all = ns.reduce((s, n) => s + n, 0);
-  if (!all) return ns.map(() => '0%');
-  const pcs = ns.map((n) => Math.floor(n * 100 / all));
-  const small = (i) => ns[i] > 0 && ns[i] * 100 < all;
-  const rest = (i) => (small(i) ? all : 0) + (ns[i] * 100) % all;
-  ns.map((n, i) => i).sort((i, j) => rest(j) - rest(i)).slice(0, 100 - pcs.reduce((s, p) => s + p, 0))
-    .forEach((i) => { pcs[i] += 1; });
-  return pcs.map((p, i) => (small(i) ? '<1%' : p === 100 && ns[i] < all ? '>99%' : p + '%'));
-};
-// Opens Applications on exactly these: a chip there names the list and takes it off.
-const openOnly = (label, test) => {
-  Object.assign(window.jaState, {only: {label, test}, stage: 'all'});
-  openApps();
-};
-const openStage = (stage) => {
-  Object.assign(window.jaState, {only: null, stage});
-  openApps();
-};
-const openApps = () => {
-  Object.assign(window.jaState, {q: '', shown: PAGE});
-  document.querySelectorAll('#dash-root [data-search]').forEach((i) => { if (i.dataset.search === 'q') i.value = ''; });
+const openApps = (stage, only) => {
+  Object.assign(STATE, {stage, only, q: '', shown: PAGE});
+  byId('app-search').value = '';
   showTab('applications', true);
   drawApps();
 };
-const openRows = (label, rows) => {
-  const ids = new Set(rows.map((r) => r.id));
-  openOnly(label, (r) => ids.has(r.id));
-};
-// A whole and its parts: the bar, then a row a part; a part with rows opens them.
+// Opens Applications on exactly these: a chip there names the list and takes it off.
+const openRows = (label, rows) => openApps('all', {label, ids: rows.map((r) => r.id)});
+
+// A whole and its parts: the bar, then a row a part; a part with rows opens them. A part narrower than 18% (about 50 px
+// on a phone) leaves its percent to the legend.
 const splitBar = (parts, where) => {
   const some = parts.filter((p) => p.rows.length);
-  if (!some.length) return el('div', 'ja-split', el('span', 'none-wrap', el('i', 'none')));
   const all = some.reduce((s, p) => s + p.rows.length, 0);
+  if (!all) return el('div', 'ja-split', el('span', 'none-wrap', el('i', 'none')));
   return el('div', 'ja-split', ...some.map((p) => {
-    // The percent stands inside from 18% of the whole on (about 50 px on a phone): narrower, the legend has it.
-    const b = tap('t-' + p.tone, () => openRows(`${p.word}, ${where}`, p.rows),
+    const b = button('t-' + p.tone, () => openRows(`${p.word}, ${where}`, p.rows),
       el('i', '', p.rows.length / all >= 0.18 ? p.pc : ''));
     b.style.flexGrow = String(p.rows.length);
     b.title = `${p.word}: ${p.rows.length} (${p.pc})`;
@@ -768,442 +667,380 @@ const splitBar = (parts, where) => {
 };
 const legend = (parts, where) => el('div', 'ja-legend', ...parts.map((p) => {
   const kids = [dot(p), el('span', '', p.word), el('b', '', String(p.rows.length)), el('span', 'pc', p.pc)];
-  return p.rows.length ? tap('ja-go', () => openRows(`${p.word}, ${where}`, p.rows), ...kids) : el('div', '', ...kids);
+  return p.rows.length ? button('ja-go', () => openRows(`${p.word}, ${where}`, p.rows), ...kids)
+    : el('div', '', ...kids);
 }));
-const bigNumber = (n, words, onClick) => (n
-  ? tap('ja-big ja-go', onClick, el('b', '', String(n)), el('span', '', words))
-  : el('div', 'ja-big', el('b', '', '0'), el('span', '', words)));
+const bigNumber = (rows, words, where) => {
+  const kids = [el('b', '', String(rows.length)), el('span', '', words)];
+  return rows.length ? button('ja-big ja-go', () => openRows('Sent, ' + where, rows), ...kids)
+    : el('div', 'ja-big', ...kids);
+};
+const card = (title, said) => el('div', 'ja-head', el('h2', '', title), said);
 
-drawBox('o-week', ['applications'], () => {
-  const w = weekTo(window.jaToday());
-  const parts = resultsOf(w.rows);
-  const last = sent().map(day).filter(isDay).sort().pop();
-  const where = 'last 7 days';
-  return [el('div', 'ja-head', el('h2', '', 'Last 7 days'), el('span', 'ja-quiet', span(w))),
-    bigNumber(w.rows.length, w.rows.length === 1 ? 'application sent' : 'applications sent',
-      () => openRows('Sent, ' + where, w.rows)),
+draw('o-week', () => {
+  const [week, where] = [weekTo(today()), 'last 7 days'];
+  const parts = resultsOf(week.rows);
+  const last = SENT.map((r) => r.applied).sort().pop();
+  return [card('Last 7 days', el('span', 'ja-quiet', span(week))),
+    bigNumber(week.rows, week.rows.length === 1 ? 'application sent' : 'applications sent', where),
     splitBar(parts, where),
-    w.rows.length ? legend(parts, where)
+    week.rows.length ? legend(parts, where)
       : el('p', 'ja-quiet', last ? `The last one was sent ${sayAway(last)}, ${sayDay(last)}.` : 'None sent yet.')];
 });
 
-const now = (tone, n, what, more, onClick) => tap('t-' + tone, onClick, el('b', '', String(n)),
-  el('span', 'what', what), more ? el('span', 'more', more) : '');
-drawBox('o-now', ['applications', 'do_now'], () => {
-  const n = (...stages) => rowsOf('applications').filter((r) => stages.includes(r.stage)).length;
-  const silent = n('No answer');
-  const [asks, tasks] = [questions().length, todos().length];
-  const reply = ['Waiting for reply', 'Waiting after a step'];
-  return [now('go', n('Moving forward'), 'In progress', '', () => openStage('Moving forward')),
-    now('wait', n(...reply), 'Awaiting reply', silent ? `+ ${silent} silent over 2 weeks` : '',
-      () => openOnly('Awaiting reply', (r) => reply.includes(r.stage))),
-    now('ask', asks, asks === 1 ? 'Question for you' : 'Questions for you', tasks ? '+ ' + plural(tasks, 'task') : '',
-      () => showTab('for-you', true))];
+draw('o-now', () => {
+  const inStages = (...stages) => DATA.applications.filter((r) => stages.includes(r.stage));
+  const [silent, awaited] = [inStages('No answer').length, inStages('Waiting for reply', 'Waiting after a step')];
+  const number = (tone, n, what, more, onClick) => button('t-' + tone, onClick, el('b', '', String(n)),
+    el('span', 'what', what), more ? el('span', 'more', more) : '');
+  return [
+    number('go', inStages('Moving forward').length, 'In progress', '', () => openApps('Moving forward', null)),
+    number('wait', awaited.length, 'Awaiting reply', silent ? `+ ${silent} silent over 2 weeks` : '',
+      () => openRows('Awaiting reply', awaited)),
+    number('ask', QUESTIONS.length, QUESTIONS.length === 1 ? 'Question for you' : 'Questions for you',
+      TASKS.length ? '+ ' + plural(TASKS.length, 'task') : '', () => showTab('for-you', true))];
 });
 
-const activeOf = () => { const d = dash.data('active'); return d.status === 'ok' ? d.data : {moving: [], held: []}; };
 // One thing ahead: its day as a leaf (the first one in full colour), whose it is, what, when, and its links.
-const nextRow = ({r, n}, first) => {
+const nextRow = (process, n, first) => {
   const [d, m] = n.day ? dayMonth(n.day) : ['No', 'day yet'];
-  const link = webLink(n.link);
-  const when = n.day ? [`${n.proposed ? 'Proposed for ' : n.due ? 'Due ' : ''}${sayDay(n.day)}`, n.time]
-    .filter(Boolean).join(' · ') : n.proposed ? 'Proposed' : '';
+  const when = n.day ? something([(n.proposed ? 'Proposed for ' : n.due ? 'Due ' : '') + sayDay(n.day), n.time])
+    .join(' · ') : 'Proposed';
+  const {company, ids} = process;
+  const open = () => openRows(company, ids.map((id) => APPS.get(id)));
   return el('div', 'ja-next t-go',
     el('div', 'ja-leaf' + (first ? '' : ' ja-soft-leaf'), el('b', '', String(d)), ' ' + m),
-    el('div', '', el('div', 'who', r.company || n.step), r.company ? el('div', '', n.step) : '',
+    el('div', '', el('div', 'who', company || n.step), company ? el('div', '', n.step) : '',
       el('div', 'ja-quiet', when + (n.where ? ' · ' + n.where : '')),
       el('div', 'ja-acts',
-        link ? anchor(link, 'ja-btn', n.where === 'Video call' ? 'Join the call' : 'Open the event') : '',
-        r.ids ? tap('ja-btn', () => openOnly(r.company, (a) => r.ids.includes(a.id)), 'See the process') : '')));
+        webLink(n.link) ? anchor(n.link, 'ja-btn', n.where === 'Video call' ? 'Join the call' : 'Open the event') : '',
+        ids.length ? button('ja-btn', open, 'See the process') : '')));
 };
-drawBox('o-next', ['active'], () => {
-  const rows = activeOf().moving.flatMap((r) => r.next.map((n) => ({r, n})))
-    .sort((x, y) => ((x.n.day || '9') + (x.n.time || '')).localeCompare((y.n.day || '9') + (y.n.time || '')));
+draw('o-next', () => {
+  const rows = PROCESSES.moving.flatMap((process) => process.next.map((n) => ({process, n})))
+    .sort(byText((row) => nextKey(row.n)));
+  const day = rows.length && rows[0].n.day;
   // A step whose day passed and that nobody marked: only the person knows how it went.
-  const open = activeOf().moving.filter((r) => !r.next.length).map((r) => [r, r.steps.filter((s) => s.st === 'past')
-    .pop()]).filter((x) => x[1]);
-  const away = rows.length && rows[0].n.day ? sayAway(rows[0].n.day) : '';
-  return [el('div', 'ja-head', el('h2', '', 'Next up'), away ? pill(away, 'go', 'clock') : ''),
-    rows.length ? el('div', 'ja-nexts', ...rows.map((x, i) => nextRow(x, i === 0 && !!x.n.day)))
+  const unmarked = PROCESSES.moving.filter((r) => !r.next.length)
+    .map((r) => ({company: r.company, step: r.steps.filter((s) => s.st === 'past').pop()})).filter((r) => r.step);
+  return [card('Next up', day ? pill(sayAway(day), 'go', 'clock') : ''),
+    rows.length ? el('div', 'ja-nexts', ...rows.map(({process, n}, i) => nextRow(process, n, i === 0 && day)))
       : el('p', 'ja-quiet', 'No step or event ahead.'),
-    ...open.map(([r, s]) => el('p', '', el('b', '', r.company), ` · ${s.step}, ${s.when}. `,
+    ...unmarked.map(({company, step}) => el('p', '', el('b', '', company), ` · ${step.step}, ${step.when}. `,
       el('span', 'ja-quiet', 'Not marked yet: tell Claude how it went.')))];
 });
 
-drawBox('o-weeks', ['applications'], () => {
-  const all = weeks();
-  const most = Math.max(1, ...all.map((w) => w.rows.length));
+// The 8 weeks end today, so the last one is the card "Last 7 days". A first tap on a column shows its numbers under the
+// chart, a second one opens its list; a mouse shows them on hover.
+draw('o-weeks', () => {
+  const weeks = [7, 6, 5, 4, 3, 2, 1, 0].map((n) => weekTo(addDays(today(), -7 * n)));
+  const most = Math.max(1, ...weeks.map((w) => w.rows.length));
   const open = (w) => openRows('Sent ' + span(w), w.rows);
-  const cols = all.map((w, i) => {
+  const box = el('div', 'ja-week');
+  box.setAttribute('role', 'status');
+  const cols = weeks.map((w, i) => {
     const parts = resultsOf(w.rows).filter((p) => p.rows.length);
     const [d, m] = dayMonth(w.from);
-    // The column of a week: 120 px for the busiest, and never under 3 px for a part that is there.
+    const newMonth = i === 0 || m !== dayMonth(weeks[i - 1].from)[1];
+    // 120 px for the busiest week, and never under 3 px for a part that is there.
     const bars = parts.slice().reverse().map((p) => {
       const bar = el('i', 't-' + p.tone);
       bar.style.height = Math.max(3, Math.round(p.rows.length * 120 / most)) + 'px';
       return bar;
     });
-    // A first tap shows a week's numbers under the chart, a second one opens its list; a mouse shows them on hover.
-    const col = tap('ja-col', () => { if (window.jaState.week !== i) showWeek(i); else if (w.rows.length) open(w); },
-    el('span', 'plot', el('span', 'n ja-n', String(w.rows.length)), ...bars),
-    el('span', 'day ja-n', String(d), i === 0 || m !== dayMonth(all[i - 1].from)[1] ? el('span', 'mon', ' ' + m) : ''));
+    const col = button('ja-col', () => { if (STATE.week !== i) showWeek(i); else if (w.rows.length) open(w); },
+      el('span', 'plot', el('span', 'n ja-n', String(w.rows.length)), ...bars),
+      el('span', 'day ja-n', String(d), newMonth ? el('span', 'mon', ' ' + m) : ''));
     col.setAttribute('aria-label', `${span(w)}: ${w.rows.length} sent`
       + parts.map((p) => `, ${p.rows.length} ${p.word.toLowerCase()}`).join(''));
-    col.addEventListener('pointerenter', (e) => {
-      if (e.pointerType === 'mouse' && window.jaState.week !== i) showWeek(i);
-    });
+    col.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') showWeek(i); });
     return col;
   });
-  const box = el('div', 'ja-week');
-  box.setAttribute('role', 'status');
   const showWeek = (at) => {
-    const w = all[at];
-    window.jaState.week = at;
+    const w = weeks[at];
+    STATE.week = at;
     cols.forEach((c, i) => c.setAttribute('aria-pressed', String(i === at)));
-    box.replaceChildren(el('div', 'ja-head', el('b', '', span(w)), el('span', 'ja-quiet', `${w.rows.length} sent`)),
-      el('div', 'ja-keys', ...resultsOf(w.rows).map((p) => el('span', '', dot(p),
-        `${p.rows.length} ${{awaiting: 'awaiting', withdrawn: 'withdrawn'}[p.key] || p.word.toLowerCase()}`))),
-      ...(w.rows.length ? [tap('ja-btn wide', () => open(w),
-        `Open ${w.rows.length === 1 ? 'it' : 'these ' + w.rows.length}`)] : []));
+    box.replaceChildren(...something([
+      el('div', 'ja-head', el('b', '', span(w)), el('span', 'ja-quiet', `${w.rows.length} sent`)),
+      el('div', 'ja-keys', ...resultsOf(w.rows).map((p) => el('span', '', dot(p), `${p.rows.length} ${p.key}`))),
+      w.rows.length ? button('ja-btn wide', () => open(w),
+        `Open ${w.rows.length === 1 ? 'it' : 'these ' + w.rows.length}`) : '']));
   };
-  showWeek(window.jaState.week);
-  return [el('div', 'ja-head', el('h2', '', 'Applications per week'), el('span', 'ja-quiet', 'last 8 weeks')),
-    el('div', 'ja-cols', ...cols), box];
+  showWeek(STATE.week);
+  return [card('Applications per week', el('span', 'ja-quiet', 'last 8 weeks')), el('div', 'ja-cols', ...cols), box];
 });
 
-drawBox('o-all', ['applications'], () => {
-  const rows = sent();
-  const parts = resultsOf(rows);
-  const said = parts.filter((p) => ['positive', 'negative'].includes(p.key)).reduce((n, p) => n + p.rows.length, 0);
-  const where = 'all time';
-  return [el('h2', '', 'All applications'),
-    bigNumber(rows.length, 'sent in all', () => openRows('Sent, ' + where, rows)),
-    ...(rows.length ? [splitBar(parts, where), legend(parts, where),
-      el('p', '', el('b', '', 'Reply rate ' + window.jaShares([said, rows.length - said])[0])),
-      el('p', 'ja-quiet', `An answer came to ${said} of the ${rows.length} sent: positive, or negative `
-        + '(rejected, or the position closed).')] : [])];
+draw('o-all', () => {
+  const [parts, where] = [resultsOf(SENT), 'all time'];
+  const answered = parts.filter((p) => ['positive', 'negative'].includes(p.key)).reduce((n, p) => n + p.rows.length, 0);
+  const head = [el('h2', '', 'All applications'), bigNumber(SENT, 'sent in all', where)];
+  return SENT.length ? [...head, splitBar(parts, where), legend(parts, where),
+    el('p', '', el('b', '', 'Reply rate ' + shares([answered, SENT.length - answered])[0])),
+    el('p', 'ja-quiet', `An answer came to ${answered} of the ${SENT.length} sent: positive, or negative `
+      + '(rejected, or the position closed).')] : head;
 });
 
-// For you: the tab's number is its cards.
-dash.draw('n-you', (b) => { b.textContent = String(mine().length || ''); });
-const askPage = () => (/^https:\/\/claude\.ai\//.test(meta('meta:questions')) ? meta('meta:questions') : '');
-drawBox('y-questions', ['do_now'], () => {
-  const rows = questions();
-  const url = askPage();
-  if (!rows.length && todos().length) return [];
-  if (!rows.length) {
+// --- For you: what waits on the person and on nobody else ---
+
+const ASK_PAGE = webLink(META.questions);
+draw('n-you', () => [String(FOR_YOU.length || '')]);
+draw('y-questions', () => {
+  if (!QUESTIONS.length && TASKS.length) return [];
+  if (!QUESTIONS.length) {
     return [el('div', 'ja-card ja-empty', el('span', 'ja-ico t-pos', sign('check')),
       el('h2', '', 'Nothing waits on you'),
       el('p', 'ja-quiet', 'No question and no task. Claude tells you here when there is one.'),
-      url ? el('div', 'ja-acts', anchor(url, 'ja-btn wide', 'Open the Questions page')) : '')];
+      ASK_PAGE ? el('div', 'ja-acts', anchor(ASK_PAGE, 'ja-btn wide', 'Open the Questions page')) : '')];
   }
-  // One button for them all: they are answered on one page. A question about another page's finding has its link too.
+  // One button for them all: they are answered on one page.
   return [el('div', 'ja-card tint t-ask', el('div', 'ja-asks', el('span', 'ja-dot', sign('ask')),
-    el('h2', '', plural(rows.length, 'question') + ' for you')),
-  el('ul', 'ja-list', ...rows.map((r) => el('li', '', el('div', 'ja-ask', el('div', '', r.text),
-    r.for && !r.text.includes(r.for) ? el('div', 'ja-quiet', r.for) : '',
-    webLink(r.link) && r.link !== url ? anchor(r.link, 'ja-link', 'Open what it is about') : '')))),
-  url ? anchor(url, 'ja-btn main wide', 'Answer on the Questions page')
+    el('h2', '', plural(QUESTIONS.length, 'question') + ' for you')),
+  el('ul', 'ja-list', ...QUESTIONS.map((r) => el('li', '', el('div', 'ja-ask', el('div', '', r.text),
+    r.text.includes(r.for) ? '' : el('div', 'ja-quiet', r.for),
+    webLink(r.link) && r.link !== ASK_PAGE ? anchor(r.link, '', 'Open what it is about') : '')))),
+  ASK_PAGE ? anchor(ASK_PAGE, 'ja-btn main wide', 'Answer on the Questions page')
     : el('p', 'ja-quiet', 'Tell Claude your answer in the chat.'))];
 });
 // A task: its kind as a pill, what to do, for whom and by when, and the button to where it is done.
+const KINDS = {urgent: 'Urgent', late: 'Past due', task: 'Task', click: 'Click', todo: 'To do'};
 const taskCard = (r) => {
-  // An urgent row says where it can be done: at the PC (in the Chrome form) or from the phone. A session that waits on
-  // the person carries its number: the order to answer them. A date that passed reads "was due".
-  const place = r.kind === 'urgent' || r.kind === 'todo'
-    ? {pc: 'at your PC', phone: 'from your phone'}[r.where] || '' : '';
   const signIn = r.kind === 'click' && r.login;
-  const kind = (signIn ? 'Sign in' : KIND[r.kind] || r.kind) + (r.kind === 'session' && r.rank ? ' ' + r.rank : '');
+  const hot = ['urgent', 'late'].includes(r.kind);
+  const mark = hot ? ['neg', 'clock'] : signIn ? ['warn', 'key'] : ['off', 'pen'];
+  const place = ['urgent', 'todo'].includes(r.kind) ? {pc: 'at your PC', phone: 'from your phone'}[r.where] : '';
   const due = r.due ? `${r.kind === 'late' ? 'was due' : 'due'} ${sayDay(r.due)} (${sayAway(r.due)})` : '';
-  const rest = [r.for && !r.text.includes(r.for) ? r.for : '', place, due].filter(Boolean).join(' · ');
-  const hot = {urgent: ['neg', 'clock'], late: ['neg', 'clock'], session: ['warn', 'chat']}[r.kind]
-    || (signIn ? ['warn', 'key'] : ['off', 'pen']);
-  const word = signIn ? 'Sign in' : {session: 'Open the session', task: 'Open the task'}[r.kind] || 'Open';
-  return el('li', '', el('div', 'ja-task', pill(kind, ...hot), el('div', 'ja-what', r.text),
-    rest ? el('div', 'ja-quiet', rest) : '',
+  const end = r.ends && new Date(r.ends);
+  const ends = end ? `posting ${end <= new Date() ? 'ended' : 'ends'} ${sayDay(ymd(end))} ${hm(end)}` : '';
+  const rest = something([r.text.includes(r.for) ? '' : r.for, place, due, ends]).join(' · ');
+  const word = signIn ? 'Sign in' : r.kind === 'task' ? 'Open the task' : 'Open';
+  return el('li', '', el('div', 'ja-task', pill(signIn ? 'Sign in' : KINDS[r.kind], ...mark),
+    el('div', 'ja-what', r.text), rest ? el('div', 'ja-quiet', rest) : '',
     webLink(r.link) ? el('div', 'ja-acts', anchor(r.link, 'ja-btn wide', word)) : ''));
 };
-drawBox('y-tasks', ['do_now'], () => {
-  const rows = todos();
-  return rows.length ? [el('h2', '', plural(rows.length, 'task') + ' for you'),
-    el('ul', 'ja-rows', ...rows.map(taskCard)),
-    askPage() && !questions().length ? anchor(askPage(), 'ja-quiet ja-far', 'Open the Questions page') : ''] : [];
-});
+draw('y-tasks', () => (TASKS.length ? [el('h2', '', plural(TASKS.length, 'task') + ' for you'),
+  el('ul', 'ja-rows', ...TASKS.map(taskCard)),
+  ASK_PAGE && !QUESTIONS.length ? anchor(ASK_PAGE, 'ja-quiet ja-far', 'Open the Questions page') : ''] : []));
 
-// One step's lines: its name, its day and state, its note, and what is awaited after it.
-const stepLines = (s, company) => [
-  el('span', 'ja-what', (company && s.company ? s.company + ' · ' : '') + s.step),
-  el('span', 'ja-sub', [s.when, s.state].filter(Boolean).join(' · ')),
-  s.note ? el('span', 'ja-sub', s.note) : '',
-  s.awaits && s.st !== 'waiting' ? el('span', 'ja-sub', `Awaiting: ${s.awaits}`
-    + (s.since ? `, since ${sayDay(s.since)}` : '')) : ''];
-const stepList = (steps) => (steps.length
-  ? el('ul', 'ja-steps', ...steps.map((s) => el('li', '', ...stepLines(s)))) : '');
+// --- Applications ---
 
-// A text as the search boxes compare it (0.103.0): any case, accents aside, the Turkish i's one letter.
-const FOLDED = { '\u0131': 'i', '\u00f8': 'o', '\u0142': 'l', '\u0111': 'd', '\u00f0': 'd', '\u00fe': 'th',
-  '\u00e6': 'a', '\u00df': 'ss' };
-const plain = (s) => String(s).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
-  .replace(/[\u0131\u00f8\u0142\u0111\u00f0\u00fe\u00e6\u00df]/g, (c) => FOLDED[c]);
-const matches = (q, ...texts) => plain(texts.join(' ')).includes(plain(q.trim()));
-
-// Applications: the filters are the counts, inside the list Overview opened when there is one. A search counts every
-// status, so a match outside the pressed one shows.
-const stageWord = (s) => (STAGES[s] || [s])[0];
-const FILTERS = () => {
-  const known = Object.keys(STAGES);
-  const own = [...new Set(rowsOf('applications').map((r) => r.stage))].filter((s) => !known.includes(s));
-  return [['open', 'Open'], ['all', 'All']].concat(known.concat(own).map((s) => [s, stageWord(s)]));
-};
-const inStage = (r, f) => f === 'all' || (f === 'open' ? OPEN.includes(r.stage) : r.stage === f);
-const matching = () => rowsOf('applications').filter((r) => matches(window.jaState.q, r.company, r.role, r.where,
-  stageWord(r.stage)));
-const found = () => { const o = window.jaState.only; return o ? matching().filter(o.test) : matching(); };
-const shownApps = () => found().filter((r) => inStage(r, window.jaState.stage))
-  .sort((x, y) => String(y.applied).localeCompare(String(x.applied)));
-const drawApps = () => ['app-only', 'app-filters', 'app-count', 'app-rows', 'app-more'].forEach((d) => dash.draw(d));
-const pick = (f, only) => {
-  if (only !== undefined) window.jaState.only = only;
-  Object.assign(window.jaState, {stage: f, shown: PAGE});
-  drawApps();
-};
-dash.draw('app-only', (box) => {
-  const only = window.jaState.only;
-  if (!only) { box.replaceChildren(); return; }
-  const b = tap('ja-only', () => pick('all', null), el('span', '', only.label), sign('cross'));
-  b.setAttribute('aria-label', `Only: ${only.label}. Show all applications`);
-  box.replaceChildren(el('div', '', b));
-});
-dash.draw('app-filters', (strip) => {
-  const all = rowsOf('applications');
-  const hits = found();
-  // Built once, then only updated, so a press keeps the focus and the strip's place.
-  if (!strip.children.length) {
-    strip.append(...FILTERS().map(([f, word]) => {
-      const tone = STAGES[f] ? ' t-' + STAGES[f][1] : '';
-      const b = tap('ja-chip' + tone, () => pick(f), word + ' ', el('b', 'ja-n'));
-      b.dataset.stage = f;
-      return b;
-    }));
-  }
-  [...strip.children].forEach((b) => {
-    const f = b.dataset.stage;
-    const n = hits.filter((r) => inStage(r, f)).length;
-    const on = f === window.jaState.stage;
-    b.lastChild.textContent = String(n);
-    b.setAttribute('aria-pressed', String(on));
-    b.hidden = !on && !['open', 'all'].includes(f) && !(window.jaState.only ? n : all.some((r) => inStage(r, f)));
-    if (on) strip.scrollLeft = Math.max(0, (b.offsetLeft || 0) - (strip.offsetLeft || 0) - 16);
-  });
-});
-dash.draw('app-count', (p) => {
-  const n = shownApps().length;
-  const shown = window.jaState.shown;
-  p.textContent = n ? `${plural(n, 'application')}, newest first${n > shown ? `, ${shown} shown` : ''}` : '';
-});
-const facts = (pairs) => el('dl', 'ja-facts', ...pairs.filter((p) => p[1])
-  .flatMap(([k, v]) => [el('dt', '', k), el('dd', '', v)]));
-// What a process waits for, on its own row: its next step, or what is awaited and since when.
+const facts = (pairs) => el('dl', 'ja-facts', ...pairs.filter(([, fact]) => fact)
+  .flatMap(([name, fact]) => [el('dt', '', name), el('dd', '', fact)]));
+// One step's lines: its name, its day and state, who is there, and what is awaited after it.
+const stepLines = (s, name) => [el('span', 'ja-what', name),
+  el('span', 'ja-sub', something([s.when, s.state]).join(' · ')), s.detail ? el('span', 'ja-sub', s.detail) : '',
+  s.awaits && s.st !== 'waiting' ? el('span', 'ja-sub', `Awaiting: ${s.awaits}, since ${sayDay(s.since)}`) : ''];
+// What a process waits for, on its application's row: its next step, or what is awaited and since when.
 const processLines = (r) => {
-  const of = (rows) => rows.find((x) => (x.ids || []).includes(r.id));
-  const go = of(activeOf().moving);
-  const held = of(activeOf().held);
-  if (go && go.next.length) {
-    const n = go.next[0];
-    return [`Next: ${n.step}` + (n.day ? `, ${n.proposed ? 'proposed for ' : n.due ? 'due ' : ''}${sayDay(n.day)}`
-      + (n.time ? ' ' + n.time.split('–')[0] : '') + `, ${sayAway(n.day)}` : ', no day yet')];
+  const mine = (rows) => rows.find((x) => x.ids.includes(r.id));
+  const [moving, held] = [mine(PROCESSES.moving), mine(PROCESSES.held)];
+  if (moving && moving.next.length) {
+    const n = moving.next[0];
+    if (!n.day) return [`Next: ${n.step}, no day yet`];
+    const how = n.proposed ? 'proposed for ' : n.due ? 'due ' : '';
+    const hour = n.time ? ' ' + n.time.split('–')[0] : '';
+    return [`Next: ${n.step}, ${how}${sayDay(n.day)}${hour}, ${sayAway(n.day)}`];
   }
-  if (go) {
-    const past = go.steps.filter((s) => s.st === 'past').pop();
+  if (moving) {
+    const past = moving.steps.filter((s) => s.st === 'past').pop();
     return [past ? `${past.step}, ${past.when}: tell Claude how it went` : 'No next step yet'];
   }
   if (!held) return [];
   const waits = held.steps.filter((s) => s.awaits);
   const done = held.steps.filter((s) => s.st === 'done').pop();
-  const since = waits.map((s) => s.since).filter(Boolean).sort()[0] || (done ? done.done || done.date || done.due : '');
+  const since = waits.length ? waits.map((s) => s.since).sort()[0] : done ? done.done : '';
   // The company is the row's title already: a wait's text that starts with it ("Acme: feedback") drops it.
-  const text = waits.map((s) => (s.awaits.startsWith(held.company + ': ') ? s.awaits.slice(held.company.length + 2)
-    : s.awaits)).join('; ');
-  return [text || (done ? 'No word since: ' + done.step : 'No word yet'),
-    since ? `Since ${sayDay(since)} (${sayAway(since)})` : ''].filter(Boolean);
+  const text = waits.map((s) => s.awaits.replace(held.company + ': ', '')).join('; ');
+  return something([text || (done ? 'No word since: ' + done.step : 'No word yet'),
+    since ? `Since ${sayDay(since)} (${sayAway(since)})` : '']);
 };
 const appRow = (r) => {
-  const steps = inOrder(rowsOf('steps_view').filter((s) => s.apps.includes(r.id)));
-  // A "warn" finding (the person's rules say: just warn me) and a second application to the same offer are marked on
-  // the row and told in words inside it.
-  const first = r.again ? rowsOf('applications').find((a) => a.id === r.again.split(' ').pop()) : null;
-  const again = first ? `The first was ${first.role}` + (first.applied ? `, sent ${sayDay(first.applied)}` : '')
-    : r.again;
-  const marks = [stagePill(r.stage)];
-  if (r.warn) marks.push(pill('Warning', 'warn', 'ask'));
-  if (r.again) marks.push(pill('Sent twice', 'off', 'dots'));
-  return el('li', '', unfold('', el('span', 'ja-main',
+  const steps = inOrder(STEPS.filter((s) => s.ids.includes(r.id)));
+  const first = APPS.get(r.again);  // an application to the same offer before this one
+  return el('li', '', unfold(el('span', 'ja-main',
     el('span', 'ja-top', el('span', 'ja-what', r.company),
-      r.applied ? el('span', 'ja-sub', el('span', 'ja-hid', 'sent '), sayDay(day(r))) : ''),
-    el('span', '', r.role), ...processLines(r).map((x) => el('span', 'ja-sub', x)), el('span', 'ja-pills', ...marks)),
-  facts([['Status', r.status], ['Place', r.where], ['CV', r.cv], ['Follow up', r.reminder ? sayDay(r.reminder) : ''],
-    ['Warning', r.warn], ['Sent twice', again], ['Folder', r.folder]]),
-  stepList(steps)));
+      r.applied ? el('span', 'ja-sub', el('span', 'ja-hid', 'sent '), sayDay(r.applied)) : ''),
+    el('span', '', r.role), ...processLines(r).map((line) => el('span', 'ja-sub', line)),
+    el('span', 'ja-pills', pill(...STAGES[r.stage]), r.warn ? pill('Warning', 'warn', 'ask') : '',
+      first ? pill('Sent twice', 'off', 'dots') : '')),
+  facts([['Status', r.status], ['Place', r.where], ['CV', r.cv], ['Warning', r.warn],
+    ['Sent twice', first ? `The first was ${first.role}, sent ${sayDay(first.applied)}` : ''], ['Folder', r.folder]]),
+  steps.length ? el('ul', 'ja-steps', ...steps.map((s) => el('li', '', ...stepLines(s, s.step)))) : ''));
 };
-dash.draw('app-rows', (list) => {
-  const rows = shownApps().slice(0, window.jaState.shown);
-  fill(list, dash.data('applications'), rows, window.jaState.q.trim()
-    ? `Nothing here matches "${window.jaState.q.trim()}".` : 'No application here.', appRow);
-  // The one row that Overview asked for shows its steps at once.
-  if (window.jaState.only && rows.length === 1) list.querySelector('details').open = true;
+
+// The filters count inside the list Overview opened, when there is one. A search counts every status, so a match
+// outside the pressed one shows.
+const FILTERS = [['open', 'Open'], ['all', 'All'], ...Object.entries(STAGES).map(([stage, [word]]) => [stage, word])];
+const inFilter = (r, filter) => filter === 'all' || (filter === 'open' ? OPEN.includes(r.stage) : r.stage === filter);
+const matching = () => DATA.applications
+  .filter((r) => matches(STATE.q, r.company, r.role, r.where, STAGES[r.stage][0]));
+const inList = () => matching().filter((r) => !STATE.only || STATE.only.ids.includes(r.id));
+const shownApps = () => inList().filter((r) => inFilter(r, STATE.stage)).sort((x, y) => byText((r) => r.applied)(y, x));
+const drawApps = () => redraw('app-only', 'app-filters', 'app-count', 'app-rows', 'app-more');
+const pick = (stage, only = STATE.only) => {
+  Object.assign(STATE, {stage, only, shown: PAGE});
+  drawApps();
+};
+draw('app-only', () => {
+  if (!STATE.only) return [];
+  const chip = button('ja-only', () => pick('all', null), el('span', '', STATE.only.label), sign('cross'));
+  chip.setAttribute('aria-label', `Only: ${STATE.only.label}. Show all applications`);
+  return [el('div', '', chip)];
 });
-dash.draw('app-more', (box) => {
-  const rows = shownApps();
-  const left = rows.length - window.jaState.shown;
-  const others = matching().length;
+// Built once, then only updated, so a press keeps the focus and the strip's place.
+const CHIPS = FILTERS.map(([filter, word]) => {
+  const count = el('b', 'ja-n');
+  const tone = STAGES[filter] ? ' t-' + STAGES[filter][1] : '';
+  return {filter, count, chip: button('ja-chip' + tone, () => pick(filter), word + ' ', count)};
+});
+document.querySelector('[data-draw="app-filters"]').append(...CHIPS.map((c) => c.chip));
+draw('app-filters', (strip) => CHIPS.forEach(({filter, count, chip}) => {
+  const [n, on] = [inList().filter((r) => inFilter(r, filter)).length, filter === STATE.stage];
+  const known = STATE.only ? n : DATA.applications.some((r) => inFilter(r, filter));
+  count.textContent = String(n);
+  chip.setAttribute('aria-pressed', String(on));
+  chip.hidden = !on && !['open', 'all'].includes(filter) && !known;
+  if (on) strip.scrollLeft = Math.max(0, chip.offsetLeft - strip.offsetLeft - 16);
+}));
+draw('app-count', () => {
+  const n = shownApps().length;
+  return [n ? `${plural(n, 'application')}, newest first${n > STATE.shown ? `, ${STATE.shown} shown` : ''}` : ''];
+});
+const nothing = (text) => el('li', 'ja-quiet ja-none', text);
+draw('app-rows', () => {
+  const rows = shownApps().slice(0, STATE.shown).map(appRow);
+  // The one row that Overview asked for shows its steps at once.
+  if (STATE.only && rows.length === 1) rows[0].querySelector('details').open = true;
+  const q = STATE.q.trim();
+  return rows.length ? rows : [nothing(q ? `Nothing here matches "${q}".` : 'No application here.')];
+});
+draw('app-more', (box) => {
+  const [rows, others] = [shownApps(), matching().length];
+  const left = rows.length - STATE.shown;
   if (!rows.length && others) {
-    box.replaceChildren(tap('ja-btn wide', () => pick('all', null), window.jaState.q.trim()
-      ? `Show the ${plural(others, 'match', 'matches')} in all applications` : `Show all ${others}`));
-  } else if (left > 0) {
-    box.replaceChildren(tap('ja-btn wide', () => {
-      // Added under the rows on the page, so an unfolded one stays open; the focus goes to the first new row.
-      const more = rows.slice(window.jaState.shown, window.jaState.shown + PAGE).map(appRow);
-      document.querySelectorAll('[data-draw="app-rows"]').forEach((list) => list.append(...more));
-      window.jaState.shown += PAGE;
-      ['app-count', 'app-more'].forEach((d) => dash.draw(d));
-      const to = more[0].querySelector('summary');
-      if (to) to.focus({preventScroll: true});
-    }, `Show ${Math.min(PAGE, left)} more`));
-  } else box.replaceChildren();
+    return [button('ja-btn wide', () => pick('all', null), STATE.q.trim()
+      ? `Show the ${plural(others, 'match', 'matches')} in all applications` : `Show all ${others}`)];
+  }
+  if (left <= 0) return [];
+  return [button('ja-btn wide', () => {
+    // Added under the rows on the page, so an unfolded one stays open; the focus goes to the first new row.
+    const more = rows.slice(STATE.shown, STATE.shown + PAGE).map(appRow);
+    document.querySelector('[data-draw="app-rows"]').append(...more);
+    STATE.shown += PAGE;
+    redraw('app-count', 'app-more');
+    more[0].querySelector('summary').focus({preventScroll: true});
+  }, `Show ${Math.min(PAGE, left)} more`)];
+});
+byId('app-search').addEventListener('input', (e) => {
+  Object.assign(STATE, {q: e.target.value, shown: PAGE});
+  drawApps();
 });
 
-// More: a card a part; its line says what is inside before it opens.
-const foldHead = (name, tone, icon, title, n, line) => dash.draw(name, (box) => {
-  const said = line();
-  box.replaceChildren(el('span', 'ja-ico t-' + tone, sign(icon)), el('span', 'ja-main', el('span', 'ja-what', title),
-    said ? el('span', 'ja-sub', said) : ''), el('span', 'ja-n', String(n())));
-});
-// Rows in named groups, or the line that says why there is none.
-const grouped = (box, d, groups, of, item) => {
-  const line = why(d, d.status === 'ok' ? d.data : [], 'Nothing here.');
-  box.replaceChildren(...(line ? [el('p', 'ja-quiet', line)] : groups.flatMap(([name, key]) => {
-    const rows = d.data.filter((r) => of(r) === key);
-    return rows.length ? [el('h3', '', name + ' ', el('span', 'ja-n', String(rows.length))),
-      el('ul', 'ja-list', ...rows.map(item))] : [];
-  })));
+// --- More: a card a part; its line says what is inside before it opens ---
+
+const foldHead = (name, tone, icon, title, n, line) => draw(name, () => [el('span', 'ja-ico t-' + tone, sign(icon)),
+  el('span', 'ja-main', el('span', 'ja-what', title), line ? el('span', 'ja-sub', line) : ''),
+  el('span', 'ja-n', String(n))]);
+// Rows in named groups: groups is [[name, rows]].
+const grouped = (groups, item) => {
+  const some = groups.filter(([, rows]) => rows.length);
+  if (!some.length) return [el('p', 'ja-quiet', 'Nothing here.')];
+  return some.flatMap(([name, rows]) => [el('h3', '', name + ' ', el('span', 'ja-n', String(rows.length))),
+    el('ul', 'ja-list', ...rows.map((row) => el('li', '', item(row))))]);
 };
 const linkRow = (url, ...kids) => {
   const main = el('span', 'ja-main', ...kids);
   return webLink(url) ? anchor(url, 'ja-row', main) : el('div', 'ja-row', main);
 };
-foldHead('s-logins', 'warn', 'key', 'Logins', () => rowsOf('logins').length, () => {
-  const n = (g) => rowsOf('logins').filter((r) => loginGroup(r) === g).length;
-  const [needs, idle] = [n('needs'), n('idle')];
-  return [needs ? plural(needs, 'needs', 'need') + ' you' : '',
-    idle ? `${plural(idle, 'site')} signed out; nothing waits on ${idle === 1 ? 'it' : 'them'}` : '']
-    .filter(Boolean).join('. ') || (rowsOf('logins').length ? 'None needs you' : '');
-});
-dash.draw('login-rows', (box) => {
-  const d = dash.data('logins');
-  const data = rowsOf('logins').slice()
-    .sort((x, y) => (Number(y.jobs) || 0) - (Number(x.jobs) || 0) || String(x.name).localeCompare(String(y.name)));
-  grouped(box, Object.assign({}, d, {data}), LOGIN_GROUPS, loginGroup, (r) => {
-    const [word, tone, name] = LOGIN[r.status] || [r.status, 'off', 'dots'];
-    const jobs = Number(r.jobs) || 0;
+
+const LOGIN = {'needs-sign-up': ['Needs sign-up', 'warn', 'pen'], expired: ['Signed out', 'warn', 'bar'],
+               'needs-sign-in': ['Needs sign-in', 'warn', 'bar'], 'needs-reconnect': ['Reconnect', 'neg', 'cross'],
+               blocked: ['Blocked', 'neg', 'cross'], 'signed-in': ['Signed in', 'pos', 'check'],
+               connected: ['Connected', 'pos', 'check'], unknown: ['Not checked', 'off', 'dots']};
+// A site signed out that no application waits for is no work of the person's.
+const loginGroup = (r) => {
+  if (r.needs) return r.jobs || r.kind === 'connector' ? 'needs' : 'idle';
+  return ['signed-in', 'connected'].includes(r.status) ? r.status : 'out';
+};
+const loginsIn = (group) => DATA.logins.filter((r) => loginGroup(r) === group)
+  .sort((x, y) => y.jobs - x.jobs || x.name.localeCompare(y.name));
+const [needs, idle] = [loginsIn('needs'), loginsIn('idle')];
+foldHead('s-logins', 'warn', 'key', 'Logins', DATA.logins.length, something([
+  needs.length ? plural(needs.length, 'needs', 'need') + ' you' : '',
+  idle.length ? `${plural(idle.length, 'site')} signed out; nothing waits on ${idle.length === 1 ? 'it' : 'them'}` : '',
+]).join('. ') || (DATA.logins.length ? 'None needs you' : ''));
+draw('login-rows', () => grouped([['Needs you', needs], ['Signed out, nothing waits on them', idle],
+  ['Signed in', loginsIn('signed-in')], ['Connected', loginsIn('connected')], ['Not signed in', loginsIn('out')]],
+(r) => {
+  const [word, tone, name] = LOGIN[r.status] || [r.status, 'off', 'dots'];
+  return linkRow(r.link, el('span', 'ja-what', r.name),
+    el('span', 'ja-sub', something([r.kind === 'connector' ? 'connector' : '',
+      r.jobs ? plural(r.jobs, 'application waits', 'applications wait') : '',
+      `${r.stale ? 'not checked since' : 'checked'} ${sayStamp(r.checked)}`]).join(' · ')),
+    r.fix || r.note ? el('span', 'ja-sub', r.fix || r.note) : '',
     // A sign-in nobody checked for days may have ended: its mark is no longer the green one.
-    return el('li', '', linkRow(r.link, el('span', 'ja-what', r.name),
-      el('span', 'ja-sub', [r.kind === 'connector' ? 'connector' : '',
-        jobs ? plural(jobs, 'application waits', 'applications wait') : '',
-        r.checked ? `${r.stale ? 'not checked since' : 'checked'} ${sayStamp(String(r.checked).slice(0, 16))}` : '']
-        .filter(Boolean).join(' · ')),
-      r.fix || r.note ? el('span', 'ja-sub', r.fix || r.note) : '',
-      el('span', 'ja-pills', r.stale ? pill(word, 'off', 'dots') : pill(word, tone, name))));
-  });
+    el('span', 'ja-pills', r.stale ? pill(word, 'off', 'dots') : pill(word, tone, name)));
+}));
+
+const exclusionsOf = (q) => DATA.excluded.filter((r) => matches(q, r.employer, r.why, r.fact, r.jobs, r.how, r.by));
+foldHead('s-excluded', 'neg', 'ban', 'Excluded employers', DATA.excluded.length, "You don't apply to these");
+draw('excl-count', () => {
+  const q = byId('excl-search').value;
+  return [q.trim() ? `${exclusionsOf(q).length} of ${plural(DATA.excluded.length, 'employer')}` : ''];
 });
-
-const exclRows = () => rowsOf('excluded').filter((r) => matches(window.jaState.xq, r.employer, r.why, r.fact, r.jobs,
-  r.how, r.by));
-foldHead('s-excluded', 'neg', 'ban', 'Excluded employers', () => rowsOf('excluded').length,
-  () => "You don't apply to these");
-dash.draw('excl-count', (p) => {
-  p.textContent = window.jaState.xq.trim()
-    ? `${exclRows().length} of ${plural(rowsOf('excluded').length, 'employer')}` : '';
+draw('excl-rows', () => {
+  const rows = exclusionsOf(byId('excl-search').value);
+  return rows.length ? rows.map((r) => el('li', '', unfold(
+    el('span', 'ja-main', el('span', 'ja-what', r.employer),
+      el('span', 'ja-sub', r.why + (r.how === 'Withdrawn' ? ' · you withdrew' : ''))),
+    facts([['By', r.by], ['Found', r.fact],
+      ['Source', webLink(r.source) ? anchor(r.source, '', r.source.split('/')[2]) : ''],
+      ['Jobs', r.jobs], ['Since', sayDay(r.since)]])))) : [nothing('Nothing here.')];
 });
-dash.draw('excl-rows', (list) => fill(list, dash.data('excluded'), exclRows(), 'Nothing here.', (r) => el('li', '',
-  unfold('', el('span', 'ja-main', el('span', 'ja-what', r.employer),
-    el('span', 'ja-sub', r.why + (r.how === 'Withdrawn' ? ' · you withdrew' : ''))),
-  facts([['By', r.by], ['Found', r.fact],
-    ['Source', webLink(r.source) ? anchor(r.source, '', r.source.split('/')[2]) : r.source],
-    ['Jobs', r.jobs], ['Since', sayDay(r.since)]])))));
+byId('excl-search').addEventListener('input', () => redraw('excl-rows', 'excl-count'));
 
-const STEP_GROUPS = [['Ahead', 0], ['Waiting on an employer', 1], ['Behind', 2]];
-foldHead('s-steps', 'go', 'list', 'All hiring steps', () => rowsOf('steps_view').length, () => STEP_GROUPS
-  .map(([name, rank]) => [rowsOf('steps_view').filter((s) => s.rank === rank).length, name.toLowerCase()])
-  .filter((x) => x[0]).map((x) => x.join(' ')).join(', '));
-dash.draw('step-rows', (box) => grouped(box, dash.data('steps_view'), STEP_GROUPS, (s) => s.rank,
-  (s) => el('li', '', linkRow('', ...stepLines(s, true)))));
+const ahead = STEPS.filter((s) => s.rank === 0).sort(byText((s) => s.due || s.date || '9'));
+const awaited = STEPS.filter((s) => s.rank === 1).sort(byText((s) => s.date));
+const behind = STEPS.filter((s) => s.rank === 2).sort((x, y) => byText((s) => s.date)(y, x));
+const STEP_GROUPS = [['Ahead', ahead], ['Waiting on an employer', awaited], ['Behind', behind]];
+foldHead('s-steps', 'go', 'list', 'All hiring steps', STEPS.length, STEP_GROUPS.filter(([, rows]) => rows.length)
+  .map(([name, rows]) => `${rows.length} ${name.toLowerCase()}`).join(', '));
+draw('step-rows', () => grouped(STEP_GROUPS,
+  (s) => linkRow('', ...stepLines(s, something([s.company, s.step]).join(' · ')))));
 
-foldHead('s-sessions', 'wait', 'chat', 'Sessions', () => rowsOf('sessions_view').length, () => {
-  const n = rowsOf('sessions_view').filter((r) => r.state === 'you').length;
-  return n ? plural(n, 'waits', 'wait') + ' on you'
-    : rowsOf('sessions_view').length ? 'None waits on you' : 'None open';
-});
-dash.draw('session-rows', (box) => grouped(box, dash.data('sessions_view'), SESSION_GROUPS, (r) => r.state, (r) =>
-  el('li', '', linkRow(r.link, el('span', 'ja-what', (r.rank ? r.rank + '. ' : '') + r.title),
-    r.waits ? el('span', '', r.waits) : '',
-    el('span', 'ja-sub', [r.jobs, r.why, r.since ? 'since ' + sayDay(r.since) : ''].filter(Boolean).join(' · '))))));
+foldHead('s-claude', 'ask', 'spark', "Claude's next", FOR_CLAUDE.length,
+  FOR_CLAUDE.length ? 'Claude does these; nothing for you to do' : 'Nothing queued');
+draw('claude-rows', () => grouped(
+  [['In progress', 'working'], ['Queued', 'queued']].map(([name, k]) => [name, FOR_CLAUDE.filter((r) => r.kind === k)]),
+  (r) => linkRow(r.link, el('span', '', r.text), r.text.includes(r.for) ? '' : el('span', 'ja-sub', r.for))));
 
-const claudes = () => rowsOf('do_now').filter((r) => FOR_CLAUDE.includes(r.kind));
-foldHead('s-claude', 'ask', 'spark', "Claude's next", () => claudes().length, () => (claudes().length
-  ? 'Claude does these; nothing for you to do' : 'Nothing queued'));
-dash.draw('claude-rows', (box) => grouped(box, Object.assign({}, dash.data('do_now'), {data: claudes()}),
-  [['In progress', 'working'], ['Queued', 'queued']], (r) => r.kind, (r) => el('li', '', linkRow(r.link,
-    el('span', '', r.text), r.for && !r.text.includes(r.for) ? el('span', 'ja-sub', r.for) : ''))));
-
-// The last run's problems (index rows of group "problem"), oldest first, in one group a step in the order the steps
-// first come: [{step, lines: [{what, fix}]}]. A row of an export before 0.86.0 has its label alone ("<step>: <what>
-// -> <do>"): it is one line, whole, under "other".
-window.jaProblemGroups = (rows) => {
-  const groups = [];
-  rows.filter((r) => r.group === 'problem').sort((a, b) => Number(a.n) - Number(b.n)).forEach((r) => {
-    const parts = r.what != null && String(r.what) !== '';
-    const step = parts && r.step ? String(r.step) : 'other';
-    let g = groups.find((x) => x.step === step);
-    if (!g) { g = {step, lines: []}; groups.push(g); }
-    g.lines.push(parts ? {what: String(r.what), fix: r.do ? String(r.do) : ''} : {what: String(r.label), fix: ''});
-  });
-  return groups;
-};
 // The last run: its problems by step, each fix after its problem in grey, to paste to Claude.
-const problems = () => window.jaProblemGroups(rowsOf('index'));
-const problemCount = () => problems().reduce((n, g) => n + g.lines.length, 0);
-foldHead('s-run', 'off', 'run', 'Last run', () => problemCount() || '', () => {
-  const n = problemCount();
-  return [n ? plural(n, 'problem') : '', unfinished() ? 'did not finish' : ''].filter(Boolean).join(', ')
-    || (meta('meta:run') ? 'No problems' : 'No run recorded');
+foldHead('s-run', 'off', 'run', 'Last run', DATA.problems.length || '', something([
+  DATA.problems.length ? plural(DATA.problems.length, 'problem') : '',
+  META.unfinished ? 'did not finish' : '']).join(', ') || 'No problems');
+draw('run-rows', () => {
+  const steps = [...new Set(DATA.problems.map((p) => p.step))];
+  return [el('p', 'ja-quiet', META.run), ...steps.flatMap((step) => {
+    const mine = DATA.problems.filter((p) => p.step === step);
+    return [el('h3', '', `${step[0].toUpperCase()}${step.slice(1)}: ${mine.length}`),
+      el('ul', 'ja-problems', ...mine.map((p) => el('li', '', p.what, p.do ? ' ' : '',
+        p.do ? el('span', 'ja-fix', p.do) : '')))];
+  })];
 });
-dash.draw('run-rows', (box) => box.replaceChildren(el('p', 'ja-quiet', meta('meta:run')), ...problems().flatMap((g) => [
-  el('h3', '', `${g.step.charAt(0).toUpperCase()}${g.step.slice(1)}: ${g.lines.length}`),
-  el('ul', 'ja-problems', ...g.lines.map((x) => el('li', '', x.what,
-    x.fix ? ' ' : '', x.fix ? el('span', 'ja-fix', x.fix) : ''))),
-])));
 
-document.querySelectorAll('#dash-root [data-search]').forEach((input) => input.addEventListener('input', () => {
-  window.jaState[input.dataset.search] = input.value;
-  if (input.dataset.search === 'q') { window.jaState.shown = PAGE; drawApps(); }
-  else ['excl-rows', 'excl-count'].forEach((d) => dash.draw(d));
-}));
-// The page's address names a tab (#applications) or a part of one (#logins): the tab opens, the part unfolds and is
-// scrolled to. The names before 0.128.0 still lead somewhere.
-const OLD = {'do-now': 'for-you', active: 'next-up', calendar: 'next-up'};
+// --- the page's address: a tab (#applications), or a part of one (#logins), which unfolds and is scrolled to ---
+
+const FOLDS = ['logins', 'excluded', 'steps', 'claude', 'last-run'];
 const goTo = () => {
-  const said = location.hash.slice(1);
-  const id = OLD[said] || said;
-  if (TABS.includes(id)) { showTab(id); return; }
-  const part = byId(id);
-  if (!part || !(id === 'next-up' || part.tagName === 'DETAILS')) return;
+  const id = location.hash.slice(1);
+  if (TABS.includes(id)) showTab(id);
+  if (id !== 'next-up' && !FOLDS.includes(id)) return;
   showTab(id === 'next-up' ? 'overview' : 'more');
-  if (part.tagName === 'DETAILS') part.open = true;
-  part.scrollIntoView();
+  if (id !== 'next-up') byId(id).open = true;
+  byId(id).scrollIntoView();
 };
-document.querySelectorAll('#dash-root .ja-fold').forEach((fold) => fold.addEventListener('toggle', () => {
-  if (fold.open) dash.setLink(fold.id);
-}));
-window.onhashchange = goTo;
-if (location.hash) goTo();
+FOLDS.forEach((id) => byId(id).addEventListener('toggle', () => { if (byId(id).open) setLink(id); }));
+window.addEventListener('hashchange', goTo);
+goTo();
 </script>
+</body>
+</html>

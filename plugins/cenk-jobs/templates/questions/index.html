@@ -1,3 +1,8 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>cenk-jobs · Questions for you</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -6,25 +11,31 @@
 /* Layout: one reading column; the person's tasks first (each with its page and a Done button), then four groups of
    open questions (employers, facts about the person, one job, other questions), each a list of cards with the answer
    control on the card; the send bar under them; then Done, with Claude's note on each. */
+/* The colours, light and dark: the device's setting, or the viewer's own choice (data-theme). */
+:root { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 :root {
-  --bg: #f6f7f5; --panel: #ffffff; --ink: #1d2422; --muted: #5c6763; --line: #d9dfdb;
-  --accent: #1f5f63; --accent-ink: #ffffff; --exclude: #8a3b2e; --ok: #2f6b3a; --chip: #eaefec; --note: #eef4f2;
+  --bg: light-dark(#f6f7f5, #121615);
+  --panel: light-dark(#ffffff, #1a201e);
+  --ink: light-dark(#1d2422, #e6ebe8);
+  --muted: light-dark(#5c6763, #9aa6a1);
+  --line: light-dark(#d9dfdb, #2c3532);
+  --accent: light-dark(#1f5f63, #5fb3b8);
+  --accent-ink: light-dark(#ffffff, #0d1312);
+  --exclude: light-dark(#8a3b2e, #e08a77);
+  --ok: light-dark(#2f6b3a, #7cc28a);
+  --chip: light-dark(#eaefec, #232b29);
+  --note: light-dark(#eef4f2, #1f2a28);
   --display: "Newsreader", Georgia, "Times New Roman", serif;
   --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
 }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #121615; --panel: #1a201e; --ink: #e6ebe8; --muted: #9aa6a1; --line: #2c3532;
-  --accent: #5fb3b8; --accent-ink: #0d1312; --exclude: #e08a77; --ok: #7cc28a; --chip: #232b29; --note: #1f2a28;
-  color-scheme: dark } }
-:root[data-theme="dark"] {
-  --bg: #121615; --panel: #1a201e; --ink: #e6ebe8; --muted: #9aa6a1; --line: #2c3532;
-  --accent: #5fb3b8; --accent-ink: #0d1312; --exclude: #e08a77; --ok: #7cc28a; --chip: #232b29; --note: #1f2a28;
-  color-scheme: dark }
 body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.5; }
 .wrap { max-width: 46rem; margin: 0 auto; padding-block: 28px 56px;
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
   display: grid; gap: 28px; }
+[hidden] { display: none !important; }
 h1 { font-family: var(--display); font-weight: 600; font-size: 2rem; line-height: 1.15; margin: 0; text-wrap: balance; }
 h2 { font-family: var(--display); font-weight: 600; font-size: 1.3rem; margin: 0; text-wrap: balance; }
 h3 { font-size: .78rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 6px 0 0; }
@@ -34,6 +45,7 @@ p { margin: 0; }
 .notice { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 12px 14px; color: var(--muted); }
 .sendbar { display: grid; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
 .hint { font-size: .88rem; color: var(--muted); }
+header { display: grid; gap: 10px; }
 section { display: grid; gap: 12px; }
 .list { display: grid; gap: 10px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 10px; min-width: 0; }
@@ -43,7 +55,7 @@ section { display: grid; gap: 12px; }
 .who { font-family: var(--mono); font-size: .82rem; color: var(--muted); }
 .detail { color: var(--ink); }
 .detail a, .q a { color: var(--accent); }
-a.open { font-weight: 500; color: var(--accent); }
+.open { font-weight: 500; color: var(--accent); }
 .result { background: var(--note); border-radius: 8px; padding: 8px 10px; font-size: .92rem; }
 .result b { font-weight: 600; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -67,18 +79,19 @@ textarea { min-height: 7rem; resize: vertical; }
 .err { font-size: .85rem; color: var(--exclude); }
 @media (prefers-reduced-motion: no-preference) { button { transition: background-color .15s, color .15s; } }
 </style>
-
+</head>
+<body>
 <main class="wrap">
-  <header style="display:grid;gap:10px">
+  <header>
     <h1>Questions for you</h1>
     <p class="lede">What only you can do, and what your job applications need and your records don't hold yet. Do or
       answer each, then send it to Claude: your main job-search session writes each one into your records at once,
       the applications waiting on it go on, and a note appears under it. Each is asked once.</p>
-    <p class="tally" id="tally">Loading the questions…</p>
+    <p class="tally" id="tally"></p>
     <p class="tally" id="handled" hidden></p>
     <p class="hint" id="dash-link" hidden>All your applications, logins and interviews: <a target="_blank" rel="noopener noreferrer">your dashboard</a>.</p>
   </header>
-  <p class="notice" id="notice" hidden></p>
+  <p class="notice" id="notice" hidden>Open this page signed in to claude.ai to answer your questions.</p>
 
   <section id="sec-task" hidden>
     <h2>To do</h2>
@@ -110,7 +123,7 @@ textarea { min-height: 7rem; resize: vertical; }
     <div class="list" id="list-general"></div>
   </section>
 
-  <div class="sendbar" id="sendbar" hidden>
+  <div class="sendbar" id="sendbar">
     <div class="row"><button type="button" class="save" id="send" disabled>Send my answers to Claude</button></div>
     <p class="hint" id="send-hint" aria-live="polite"></p>
   </div>
@@ -124,365 +137,361 @@ textarea { min-height: 7rem; resize: vertical; }
   </section>
 </main>
 
+<script type="application/json" id="ja-data">{{DATA}}</script>
 <script>
-(function () {
-  const $ = (id) => document.getElementById(id);
-  const state = { questions: [], answers: {}, status: null, sentAt: '', loaded: { q: false, a: false } };
-  let unread = '';  // why the inlined questions could not be read: named on the page, never a silent empty page
-  const inlined = (() => {
-    try { return JSON.parse($('ja-data').textContent); } catch (e) { console.error(e); unread = e.message; return {}; }
-  })();
-  const KEEP_DONE_DAYS = 7;  // questions.py KEEP_DONE_DAYS: a handled question stays under Done this long
-  let db = null;
-  let comments = null;
-  let sendState = 'off';
-  let drafts = {};  // {question id: text typed and not saved}, kept across a re-render (render)
+// questions.py works out DATA. The answers are kept in the page's own store, where Claude reads them; a "sent" on one
+// says that Claude was told of it.
+const DATA = JSON.parse(document.getElementById('ja-data').textContent);
+const QUESTIONS = DATA.questions;
+const HANDLED = DATA.status;  // when Claude last recorded answers, and how many questions are open
+const KINDS = ['task', 'decision', 'fact', 'job', 'general'];
+const $ = (id) => document.getElementById(id);
 
-  function el(tag, cls, text) {
-    const n = document.createElement(tag);
-    if (cls) n.className = cls;
-    if (text != null) n.textContent = String(text);
-    return n;
+let answers = {};  // {question id: {answer, at, sent}}
+let store = null;  // the page's store of answers; none for a reader who is not signed in
+let comments = null;  // what tells Claude
+let sending = 'off';  // whether a Claude session would hear it: available, no_session, or off
+let sentAt = '';
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = String(text);
+  return n;
+}
+
+function link(cls, text, url) {
+  const a = el('a', cls, text);
+  Object.assign(a, { href: url, target: '_blank', rel: 'noopener noreferrer' });
+  return a;
+}
+
+function button(cls, text, onClick) {
+  const b = el('button', cls, text);
+  b.type = 'button';
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+// A text with each web link in it as a link.
+function linked(cls, text) {
+  const n = el('p', cls);
+  n.append(...text.split(/(https?:\/\/[^\s<>"')]*[^\s<>"').,;:])/)
+    .map((part, i) => (i % 2 ? link('', part, part) : part)));
+  return n;
+}
+
+const isWeb = (url) => /^https?:\/\//.test(url || '');
+const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const time = (iso) => new Date(iso).toLocaleString([],
+  { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const reason = (e, otherwise) => (e && e.message) || otherwise;
+
+const isSent = (q) => Boolean(answers[q.id] && answers[q.id].sent);
+const isOpen = (q) => !q.done && !isSent(q);
+
+// --- telling Claude ---
+
+// Answers saved after Claude last handled the page: the ones the send button announces.
+function unsent() {
+  const since = sentAt > HANDLED.at ? sentAt : HANDLED.at;
+  return QUESTIONS.filter((q) => isOpen(q) && answers[q.id] && answers[q.id].at > since);
+}
+
+async function refreshSend() {
+  try {
+    sending = comments ? await comments.canSendToClaude() : 'off';
+  } catch (e) {
+    sending = 'off';
   }
+  showSend();
+}
 
-  function notice(text) { const n = $('notice'); n.textContent = text || ''; n.hidden = !text; }
-  const day = (iso) => (iso ? new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+function showSend(message) {
+  const n = unsent().length;
+  $('send').textContent = `Send my ${n ? count(n, 'answer') : 'answers'} to Claude`;
+  $('send').disabled = !n || sending !== 'available';
+  const hints = {
+    available: n ? 'Your main session writes them into your records now; a note appears under each.'
+      : 'No new answers since Claude last handled this page.',
+    no_session: 'No Claude session is listening right now: say "read my answers" in your main job-search session, or '
+      + 'Claude handles them at the daily run.',
+  };
+  $('send-hint').textContent = message || hints[sending]
+    || 'Sending is off in this view: Claude handles your answers at the daily run, or tell Claude in your main session.';
+}
 
-  // Answers saved after Claude last handled the page: the ones the send button announces.
-  function pending() {
-    const handled = (state.status && state.status.at) || '';
-    const since = state.sentAt > handled ? state.sentAt : handled;
-    return state.questions.filter((q) => q.open !== false && !q.done && state.answers[q.id] && !state.answers[q.id].sent
-      && (!since || String(state.answers[q.id].at || '') > since));
+async function tellClaude(element, text) {
+  await comments.sendToClaude({ anchor: await comments.anchorFor(element), text });
+}
+
+const keep = (q, answer) => store.doc(q.id).set(answer);
+const now = () => new Date().toISOString();
+
+async function sendAll() {
+  const items = unsent();
+  if (!items.length) return;
+  const n = Object.fromEntries(KINDS.map((kind) => [kind, items.filter((q) => q.kind === kind).length]));
+  // Ids and counts only: a question's text can hold pay figures or an employer's words, and a comment is not covered
+  // by the page's owner-only store. Claude reads the questions and answers from that store.
+  const talk = items.filter((q) => answers[q.id].answer === 'discuss' && !q.personal).map((q) => q.id);
+  const text = `Questions page: please record my answers (${items.length} new: ${n.task} done, ${n.decision} employer, `
+    + `${n.fact} about me, ${n.job} for one job, ${n.general} other).`
+    + (talk.length ? ` To discuss: ${talk.join(', ')}.` : '');
+  showSend('Sending…');
+  $('send').disabled = true;
+  try {
+    await tellClaude($('sendbar'), text);
+  } catch (e) {
+    const faults = {
+      rate_limited: 'Sent a moment ago: wait a little before sending again.',
+      claude_unavailable: 'No Claude session could take it right now. Claude handles your answers at the daily run, or '
+        + 'tell Claude in your main session.',
+    };
+    await refreshSend();
+    showSend(faults[e && e.code]
+      || `Not sent: ${reason(e, 'the page could not reach Claude')}. Your answers are saved.`);
+    return;
   }
+  sentAt = now();
+  // Each sent answer is marked, so its card shows as sent at once and after a reload. A mark that fails leaves its card
+  // open (it may be sent again): counted and said, never hidden.
+  const marks = await Promise.allSettled(items.map((q) => keep(q, { ...answers[q.id], sent: sentAt })));
+  const missed = marks.filter((mark) => mark.status === 'rejected').length;
+  showSend('Sent. Your main session is recording them; notes appear under each question as it goes.'
+    + (missed ? ` ${count(missed, 'answer')} could not be marked sent and stay open here.` : ''));
+}
 
-  async function refreshSend() {
-    if (!comments) sendState = 'off';
-    else { try { sendState = await comments.canSendToClaude(); } catch (e) { sendState = 'off'; } }
-    renderSend();
-  }
+// --- one answer ---
 
-  function renderSend(message) {
-    if (!state.loaded.q) return;
-    const n = pending().length;
-    const b = $('send');
-    $('sendbar').hidden = false;
-    b.textContent = n ? `Send my ${n} answer${n === 1 ? '' : 's'} to Claude` : 'Send my answers to Claude';
-    b.disabled = !n || sendState !== 'available';
-    $('send-hint').textContent = message || (
-      sendState === 'available' ? (n ? 'Your main session writes them into your records now; a note appears under each.'
-        : 'No new answers since Claude last handled this page.')
-      : sendState === 'no_session' ? 'No Claude session is listening right now: say "read my answers" in your main job-search session, or Claude handles them at the daily run.'
-      : 'Sending is off in this view: Claude handles your answers at the daily run, or tell Claude in your main session.');
-  }
-
-  async function send(anchorEl, text) {
-    if (!comments || sendState !== 'available') return false;
-    const anchor = await comments.anchorFor(anchorEl);
-    await comments.sendToClaude({ anchor, text });
+// Does something to the store and says so on the card; false when it failed.
+async function doing(status, word, failed, act) {
+  Object.assign(status, { className: 'saved', textContent: word });
+  try {
+    await act();
     return true;
+  } catch (e) {
+    const why = reason(e, 'the page could not reach the store');
+    Object.assign(status, { className: 'err', textContent: `${failed}: ${why}. Try again.` });
+    return false;
   }
+}
 
-  async function sendAll() {
-    const items = pending();
-    if (!items.length) return;
-    const kinds = { task: 0, decision: 0, fact: 0, job: 0, general: 0 };
-    items.forEach((q) => { kinds[q.kind] = (kinds[q.kind] || 0) + 1; });
-    // Ids and counts only: a question's text can hold pay figures or an employer's words, and comments are not
-    // covered by the page's owner-only store. Claude reads the questions and answers from that store.
-    const talk = items.filter((q) => state.answers[q.id].answer === 'discuss' && !q.personal).map((q) => q.id);
-    const text = `Questions page: please record my answers (${items.length} new: ${kinds.task} done, ${kinds.decision} employer, `
-      + `${kinds.fact} about me, ${kinds.job} for one job, ${kinds.general} other).` + (talk.length ? ` To discuss: ${talk.join(', ')}.` : '');
-    $('send').disabled = true;
-    renderSend('Sending…');
-    try {
-      if (!(await send($('sendbar'), text))) { refreshSend(); return; }
-      state.sentAt = new Date().toISOString();
-      // Each sent answer is marked, so its card is shown as sent (no buttons) at once and after a reload.
-      // A mark that fails leaves its card open (it may be sent again): counted and said, never hidden.
-      const marked = await Promise.all(items.map((q) => db.collection('answers').doc(q.id)
-        .set(Object.assign({}, state.answers[q.id], { sent: state.sentAt }))
-        .then(() => true, (err) => { console.warn('answer not marked sent', q.id, err); return false; })));
-      const missed = marked.filter((ok) => !ok).length;
-      renderSend('Sent. Your main session is recording them; notes appear under each question as it goes.'
-        + (missed ? ` ${missed} answer${missed === 1 ? '' : 's'} could not be marked sent and stay open here.` : ''));
-    } catch (e) {
-      const code = e && e.code;
-      renderSend(code === 'rate_limited' ? 'Sent a moment ago: wait a little before sending again.'
-        : code === 'claude_unavailable' ? 'No Claude session could take it right now. Claude handles your answers at the daily run, or tell Claude in your main session.'
-        : 'Not sent: ' + ((e && e.message) || 'the page could not reach Claude') + '. Your answers are saved.');
-      refreshSend();
-    }
+async function save(q, answer, status, card) {
+  if (!store || !await doing(status, 'Saving…', 'Not saved', () => keep(q, { answer, at: now() }))) return;
+  if (answer !== 'discuss') {
+    status.textContent = 'Saved. Send your answers to Claude when you are done.';
+    return;
   }
-
-  async function save(q, answer, status, card) {
-    if (!db) return;
-    status.className = 'saved'; status.textContent = 'Saving…';
-    try {
-      await db.collection('answers').doc(q.id).set({ answer: String(answer), at: new Date().toISOString() });
-    } catch (e) {
-      status.className = 'err';
-      status.textContent = 'Not saved: ' + ((e && e.message) || 'the page could not reach the store') + '. Try again.';
-      return;
-    }
-    if (answer !== 'discuss') { status.textContent = 'Saved. Send your answers to Claude when you are done.'; return; }
-    try {
-      // The question's id only (see sendAll). This answer alone is marked sent, so the batch does not list it again;
-      // the answers saved before it stay unsent, for the Send button.
-      const sent = !q.personal && await send(card, `Questions page: please discuss question ${q.id}.`);
-      if (sent) {
-        await db.collection('answers').doc(q.id).set({ answer: 'discuss', at: new Date().toISOString(),
-          sent: new Date().toISOString() }).catch((err) => console.warn('answer not marked sent', q.id, err));
-      }
-      status.textContent = sent ? 'Sent to Claude: talk it through in your main session.'
-        : 'Saved: Discuss. Claude brings it up in your main session at the next run.';
-    } catch (e) {
+  // A question to discuss goes to Claude at once, by its id only (see sendAll); a private one waits for the run.
+  if (q.personal || sending !== 'available') {
+    status.textContent = 'Saved: Discuss. Claude brings it up in your main session at the next run.';
+    return;
+  }
+  try {
+    await tellClaude(card, `Questions page: please discuss question ${q.id}.`);
+    status.textContent = 'Sent to Claude: talk it through in your main session.';
+    await keep(q, { answer, at: now(), sent: now() });
+  } catch (e) {
+    console.warn('not sent, or not marked as sent', q.id, e);
+    if (!status.textContent.startsWith('Sent')) {
       status.textContent = 'Saved: Discuss. It could not be sent now; Claude brings it up at the next run.';
     }
   }
+}
 
-  // Clearing deletes the saved answer, so nothing is sent or recorded for the question.
-  async function clear(q, status) {
-    if (!db) return;
-    status.className = 'saved'; status.textContent = 'Clearing…';
-    try {
-      await db.collection('answers').doc(q.id).delete();
-      status.textContent = 'Cleared: nothing is recorded for this question.';
-    } catch (e) {
-      status.className = 'err';
-      status.textContent = 'Not cleared: ' + ((e && e.message) || 'the page could not reach the store') + '. Try again.';
-    }
+// Clearing deletes the saved answer, so nothing is sent or recorded for the question.
+async function clear(q, status) {
+  if (store && await doing(status, 'Clearing…', 'Not cleared', () => store.doc(q.id).delete())) {
+    status.textContent = 'Cleared: nothing is recorded for this question.';
   }
+}
 
-  // A text with each web link in it as a link: an item made before the task kind holds its page in its text.
-  function linked(tag, cls, text) {
-    const n = el(tag, cls);
-    String(text || '').split(/(https?:\/\/[^\s<>"')]*[^\s<>"').,;:])/).forEach((part, i) => {
-      if (i % 2) {
-        const a = el('a', null, part);
-        a.href = part; a.target = '_blank'; a.rel = 'noopener noreferrer';
-        n.appendChild(a);
-      } else if (part) n.appendChild(document.createTextNode(part));
-    });
-    return n;
+// --- the cards ---
+
+const OPEN_PAGE = { 'sign-in': 'Open the sign-in page', 'sign-up': 'Open the sign-up page',
+  'ai-interview': 'Open the interview', test: 'Open the test', message: 'Open the message', other: 'Open the page' };
+
+// The buttons of a question as [answer, word]; null for one that is typed. Every one but a task has Discuss before its
+// last button.
+function buttonsOf(q) {
+  if (q.kind === 'task') return [['done', 'Done']];
+  const own = q.options ? q.options.map((o) => [o.value, o.label])
+    : q.kind === 'decision' ? [['allow', 'Allow'], ['exclude', 'Exclude']] : null;
+  if (!own || own.some(([answer]) => answer === 'discuss')) return own;
+  return [...own.slice(0, -1), ['discuss', 'Discuss'], ...own.slice(-1)];
+}
+
+function wordOf(q, answer) {
+  const found = (buttonsOf(q) || []).find(([value]) => value === answer);
+  return found ? found[1] : answer;
+}
+
+function header(q) {
+  const parts = [];
+  if (q.employer) parts.push(el('p', 'who', [q.employer, q.role].filter(Boolean).join(' · ')));
+  parts.push(linked('q', q.text));
+  if (q.earlier) parts.push(el('p', 'detail', 'answered before: ' + q.earlier));
+  if (q.kind === 'task') {
+    const p = el('p');
+    p.append(link('open', OPEN_PAGE[q.task], q.link));
+    parts.push(p);
   }
+  return parts;
+}
 
-  // A task item's page, named by its kind (questions.py TASK_KINDS).
-  const OPEN = { 'sign-in': 'Open the sign-in page', 'sign-up': 'Open the sign-up page', 'ai-interview': 'Open the interview',
-    test: 'Open the test', message: 'Open the message', draft: 'Open the mail', send: 'Open the draft' };
+function result(who, when, text) {
+  const p = el('p', 'result');
+  p.append(el('b', null, `${who}, ${time(when)}: `), text);
+  return p;
+}
 
-  function header(c, q) {
-    if (q.employer || q.role) c.appendChild(el('p', 'who', [q.employer, q.role].filter(Boolean).join(' · ')));
-    c.appendChild(linked('p', 'q', q.text || ''));
-    if (q.earlier) c.appendChild(el('p', 'detail', 'answered before: ' + q.earlier));
-    if (q.kind === 'task' && /^https?:\/\//.test(q.link || '')) {
-      const a = el('a', 'open', OPEN[q.task] || 'Open the page');
-      a.href = q.link; a.target = '_blank'; a.rel = 'noopener noreferrer';
-      const p = el('p');
-      p.appendChild(a);
-      c.appendChild(p);
-    }
+function chips(q) {
+  const box = el('div', 'chips');
+  if (q.urgent) box.append(el('span', 'chip urgent', 'urgent'));  // a sign-in near its posting's end
+  box.append(...(q.jobs || []).map((job) => el('span', 'chip', job)));
+  if (q.personal) box.append(el('span', 'chip private', 'private'));
+  return box.childNodes.length ? [box] : [];
+}
+
+function openCard(q) {
+  const saved = answers[q.id];
+  const card = el('div', 'card' + (saved ? ' answered' : ''));
+  card.append(...header(q));
+  if (q.detail) {
+    const detail = linked('detail', q.detail + ' ');
+    if (isWeb(q.source)) detail.append(link('', 'Source', q.source));
+    card.append(detail);
   }
+  card.append(...chips(q));
+  if (q.note) card.append(result('Claude', q.noted_at, q.note));
+  const buttons = buttonsOf(q);
+  const status = el('p', 'saved', saved ? `Saved: ${wordOf(q, saved.answer)}` : '');
+  if (buttons) {
+    if (saved) status.textContent += '. Press it again to clear.';
+    card.append(buttonRow(q, buttons, status, card));
+  } else card.append(...typedAnswer(q, status, card));
+  card.append(status);
+  return card;
+}
 
-  function noteOf(q) {
-    if (!q.note) return null;
-    const r = el('p', 'result');
-    r.appendChild(el('b', null, (q.done ? 'Done' : 'Claude') + (q.noted_at ? ', ' + day(q.noted_at) : '') + ': '));
-    r.appendChild(document.createTextNode(q.note));
-    return r;
-  }
+// The chosen button again clears the answer; another one replaces it.
+function buttonRow(q, buttons, status, card) {
+  const row = el('div', 'row');
+  const looks = { exclude: 'exclude', decline: 'exclude', discuss: 'discuss' };
+  row.append(...buttons.map(([answer, word]) => {
+    const chosen = Boolean(answers[q.id]) && answers[q.id].answer === answer;
+    const b = button(looks[answer] || 'apply', word,
+      () => (chosen ? clear(q, status) : save(q, answer, status, card)));
+    b.setAttribute('aria-pressed', String(chosen));
+    return b;
+  }));
+  return row;
+}
 
-  function chipsOf(q) {
-    const chips = el('div', 'chips');
-    if (q.urgent) chips.appendChild(el('span', 'chip urgent', 'urgent'));  // a sign-in ask near its posting's end
-    (q.jobs || []).forEach((j) => chips.appendChild(el('span', 'chip', j)));
-    if (q.personal) chips.appendChild(el('span', 'chip private', 'private'));
-    return chips.childNodes.length ? chips : null;
-  }
+function typedAnswer(q, status, card) {
+  const saved = answers[q.id];
+  const box = el(q.kind === 'job' ? 'textarea' : 'input');
+  if (q.kind !== 'job') box.type = 'text';
+  box.id = 'a-' + q.id;
+  box.className = 'typed';
+  box.setAttribute('aria-label', q.text);
+  box.placeholder = q.placeholder || (q.kind === 'job' ? 'Your answer, in your words' : 'Your answer');
+  box.value = saved ? saved.answer : '';
+  box.dataset.saved = box.value;  // what render tells a draft by
+  const row = el('div', 'row');
+  row.append(button('save', 'Save', () => { if (box.value.trim()) save(q, box.value.trim(), status, card); }));
+  if (saved) row.append(button('', 'Clear', () => { box.value = ''; clear(q, status); }));
+  return [box, row];
+}
 
-  function card(q) {
-    const ans = state.answers[q.id];
-    const c = el('div', 'card' + (ans ? ' answered' : ''));
-    c.id = 'q-' + q.id;
-    header(c, q);
-    if (q.detail) {
-      const d = linked('p', 'detail', q.detail + ' ');
-      if (/^https?:\/\//.test(q.source || '')) {
-        const a = el('a', null, 'Source');
-        a.href = q.source; a.target = '_blank'; a.rel = 'noopener noreferrer';
-        d.appendChild(a);
+// Recorded by Claude, or sent and not recorded yet: then with the answer given.
+function doneCard(q) {
+  const card = el('div', 'card handled');
+  card.append(...header(q), ...chips(q), q.done ? result('Done', q.noted_at, q.note)
+    : result('Sent to Claude', answers[q.id].sent, wordOf(q, answers[q.id].answer)));
+  return card;
+}
+
+// --- the page ---
+
+function render() {
+  const open = QUESTIONS.filter(isOpen);
+  const when = (q) => (q.done ? q.noted_at : answers[q.id].sent);
+  const done = QUESTIONS.filter((q) => !isOpen(q)).sort((a, b) => when(b).localeCompare(when(a)));
+  const tasks = open.filter((q) => q.kind === 'task').length;
+  $('tally').textContent = [
+    tasks ? `${tasks} to do` : '',
+    open.length > tasks ? count(open.length - tasks, 'open question') : '',
+    open.length ? `${open.filter((q) => answers[q.id]).length} answered` : '',
+    done.length ? `${done.length} done` : ''].filter(Boolean).join(' · ');
+  const putBack = drafts();
+  KINDS.forEach((kind) => {
+    const cards = [];
+    let category = '';
+    open.filter((q) => q.kind === kind).forEach((q) => {
+      if (kind === 'decision' && q.category !== category) {
+        category = q.category;
+        cards.push(el('h3', null, category));
       }
-      c.appendChild(d);
-    }
-    const chips = chipsOf(q);
-    if (chips) c.appendChild(chips);
-    const note = noteOf(q);
-    if (note) c.appendChild(note);
-    // 0.94.0: a draft task is a mail with the coordinator: shown, never the person's to do (no button).
-    if (q.kind === 'task' && q.task === 'draft') {
-      c.appendChild(el('p', 'detail', 'With the coordinator: Claude finishes it; nothing for you to do yet.'));
-      return c;
-    }
-    // Every button question has a middle answer, Discuss: it goes to Claude at once. A task has Done alone.
-    const base = q.kind === 'task' ? [['done', 'Done']]
-      : Array.isArray(q.options) && q.options.length ? q.options.map((o) => [o.value, o.label])
-      : q.kind === 'decision' ? [['allow', 'Allow'], ['exclude', 'Exclude']] : null;
-    const options = base && q.kind !== 'task' && !base.some(([v]) => v === 'discuss')
-      ? base.slice(0, -1).concat([['discuss', 'Discuss']], base.slice(-1)) : base;
-    const shown = ans && options ? (options.find(([v]) => v === ans.answer) || [])[1] : '';
-    const status = el('p', ans ? 'saved' : '', !ans ? ''
-      : 'Saved: ' + (shown || ans.answer) + (options ? '. Press it again to clear.' : ''));
-    if (options) {
-      const row = el('div', 'row');
-      options.forEach(([v, label]) => {
-        const b = el('button', v === 'exclude' || v === 'decline' ? 'exclude' : v === 'discuss' ? 'discuss' : 'apply', label);
-        b.type = 'button';
-        const chosen = !!(ans && ans.answer === v);
-        b.setAttribute('aria-pressed', String(chosen));
-        // The chosen button again clears the answer; another one replaces it.
-        b.addEventListener('click', () => (chosen ? clear(q, status) : save(q, v, status, c)));
-        row.appendChild(b);
-      });
-      c.appendChild(row);
-    } else {
-      const box = q.kind === 'job' ? el('textarea') : el('input');
-      if (q.kind !== 'job') box.type = 'text';
-      box.id = 'a-' + q.id;
-      box.setAttribute('aria-label', q.text || 'Answer');
-      box.placeholder = q.placeholder || (q.kind === 'job' ? 'Your answer, in your words' : 'Your answer');
-      if (ans) box.value = ans.answer;
-      box.built = box.value;  // the saved answer it shows: render tells a draft by it
-      if (Object.prototype.hasOwnProperty.call(drafts, q.id)) box.value = drafts[q.id];  // typed, not saved yet
-      const row = el('div', 'row');
-      const b = el('button', 'save', 'Save');
-      b.type = 'button';
-      b.addEventListener('click', () => { if (box.value.trim()) save(q, box.value.trim(), status, c); });
-      row.appendChild(b);
-      if (ans) {
-        const x = el('button', null, 'Clear');
-        x.type = 'button';
-        x.addEventListener('click', () => { box.value = ''; clear(q, status); });
-        row.appendChild(x);
-      }
-      c.appendChild(box);
-      c.appendChild(row);
-    }
-    c.appendChild(status);
-    return c;
-  }
-
-  function doneCard(q) {
-    const c = el('div', 'card handled');
-    header(c, q);
-    const chips = chipsOf(q);
-    if (chips) c.appendChild(chips);
-    const ans = !q.done && state.answers[q.id];
-    let note = noteOf(q) || el('p', 'result', 'Done.');
-    if (ans && ans.sent) {
-      // Sent, not yet recorded: shown like Done, with the answer given, until Claude's build marks it done.
-      const label = (Array.isArray(q.options) && (q.options.find((o) => o.value === ans.answer) || {}).label)
-        || (q.kind === 'decision' && { allow: 'Allow', exclude: 'Exclude' }[ans.answer])
-        || (q.kind === 'task' && ans.answer === 'done' && 'Done') || ans.answer;
-      note = el('p', 'result');
-      note.appendChild(el('b', null, 'Sent to Claude, ' + day(ans.sent) + ': '));
-      note.appendChild(document.createTextNode(String(label)));
-    }
-    c.appendChild(note);
-    return c;
-  }
-
-  function render() {
-    if (!state.loaded.q) return;
-    const sent = (q) => !!(state.answers[q.id] && state.answers[q.id].sent);
-    const open = state.questions.filter((q) => q.open !== false && !q.done && !sent(q));
-    // A question done more than KEEP_DONE_DAYS ago leaves Done here too, even when Claude has not deleted it yet
-    // (seen 19 Nov: 19 items from 10-11 Nov still shown).
-    const fresh = (q) => !q.done || !q.noted_at || Date.now() - Date.parse(q.noted_at) < KEEP_DONE_DAYS * 864e5;
-    const done = state.questions.filter((q) => (q.done && fresh(q)) || (q.open !== false && !q.done && sent(q)))
-      .sort((a, b) => String((state.answers[b.id] || {}).sent || b.noted_at || '')
-        .localeCompare(String((state.answers[a.id] || {}).sent || a.noted_at || '')));
-    const groups = { task: [], decision: [], fact: [], job: [], general: [] };
-    open.forEach((q) => (groups[q.kind] || groups.fact).push(q));
-    let answered = 0;
-    open.forEach((q) => { if (state.answers[q.id]) answered += 1; });
-    const asked = open.length - groups.task.length;
-    const coord = groups.task.filter((q) => q.task === 'draft').length;  // 0.94.0: with the coordinator
-    const todo = groups.task.length - coord;
-    $('tally').textContent = open.length ? [todo ? `${todo} to do` : '', coord ? `${coord} with the coordinator` : '',
-      asked ? `${asked} open question${asked === 1 ? '' : 's'}` : '', `${answered} answered`].filter(Boolean).join(' · ')
-      + (done.length ? ` · ${done.length} done` : '') : (done.length ? `${done.length} done` : '');
-    const s = state.status;
-    // checked: Claude's last look at this page (each run); recorded_at: the last time an answer was recorded (at
-    // also moves when Claude only read a Discuss, for the Send button). A status written before "checked" existed
-    // shows the older line; one before "recorded_at", at.
-    $('handled').hidden = !(s && (s.checked || s.at));
-    const recorded = s && ('recorded_at' in s ? s.recorded_at : s.at);
-    if (s && s.checked) $('handled').textContent = `Last checked by Claude: ${day(s.checked)} · ${s.open || 0} open question${s.open === 1 ? '' : 's'}`
-      + (recorded ? ` · last answer recorded ${day(recorded)}` : '') + (s.summary ? ` (last round: ${s.summary})` : '');
-    else if (s && s.at) $('handled').textContent = `Last handled by Claude: ${day(s.at)}` + (s.summary ? ' · ' + s.summary : '');
-    const dash = s && /^https:\/\/claude\.ai\//.test(s.dashboard || '') ? s.dashboard : '';
-    $('dash-link').hidden = !dash;
-    if (dash) $('dash-link').querySelector('a').href = dash;
-    // A snapshot rebuilds every card: what the person typed and did not save yet goes back into its box, with the
-    // focus and the cursor, so a save of one box or a build by Claude never loses another box's text.
-    drafts = {};
-    document.querySelectorAll('[id^="a-"]').forEach((box) => {
-      const id = box.id.slice(2);
-      // Compared with what the box was built with: an answer changed in another tab, or removed, is no draft.
-      if (box.value !== (box.built || '')) drafts[id] = box.value;
+      cards.push(openCard(q));
     });
-    const active = document.activeElement;
-    const focus = active && /^a-/.test(active.id || '')
-      ? { id: active.id, start: active.selectionStart, end: active.selectionEnd } : null;
-    Object.entries(groups).forEach(([kind, qs]) => {
-      const list = $('list-' + kind);
-      list.replaceChildren();
-      qs.sort((a, b) => (a.order || 0) - (b.order || 0) || String(a.category || '').localeCompare(String(b.category || '')));
-      let last = null;
-      qs.forEach((q) => {
-        if (kind === 'decision' && q.category !== last) { list.appendChild(el('h3', null, q.category || 'Other')); last = q.category; }
-        list.appendChild(card(q));
-      });
-      $('sec-' + kind).hidden = !qs.length;
-    });
-    $('list-done').replaceChildren(...done.map(doneCard));
-    $('sec-done').hidden = !done.length;
-    $('empty').hidden = open.length > 0;
-    const box = focus && $(focus.id);
+    $('list-' + kind).replaceChildren(...cards);
+    $('sec-' + kind).hidden = !cards.length;
+  });
+  $('list-done').replaceChildren(...done.map(doneCard));
+  $('sec-done').hidden = !done.length;
+  $('empty').hidden = open.length > 0;
+  putBack();
+  showSend();
+}
+
+// Every render builds the cards anew: what the person typed and did not save yet goes back into its box, with the
+// cursor. An answer that was changed in another tab is no draft.
+function drafts() {
+  const typed = [...document.querySelectorAll('.typed')].filter((box) => box.value !== box.dataset.saved);
+  const { id, selectionStart, selectionEnd } = document.activeElement;
+  return () => {
+    typed.forEach((box) => { if ($(box.id)) $(box.id).value = box.value; });
+    const box = id && id.startsWith('a-') && $(id);
     if (box) {
       box.focus();
-      try { box.setSelectionRange(focus.start, focus.end); } catch (e) { /* a box with no cursor */ }
+      box.setSelectionRange(selectionStart, selectionEnd);
     }
-    renderSend();
-  }
+  };
+}
 
-  async function start() {
-    // 0.96.0: the questions and the status come inlined in the page (pages.py render); only answers are in the store.
-    state.questions = (inlined.questions || []).slice();
-    state.status = inlined.status || null;
-    state.loaded.q = true;
-    render();
-    if (unread) {
-      notice('The questions on this page could not be read (' + unread + '). Ask Claude to refresh the pages.');
-    }
-    try { db = window.claude && (await window.claude.use('db')); } catch (e) { db = null; }
-    if (!db) {
-      if (!unread) notice('Open this page signed in to claude.ai to answer your questions.');
-      return;
-    }
-    db.collection('answers').onSnapshot((snap) => {
-      const map = {};
-      snap.docs.forEach((d) => { map[d.id] = d.data(); });
-      state.answers = map;
-      state.loaded.a = true;
-      render();
-    }, () => {});
-    try { comments = window.claude && (await window.claude.use('comments')); } catch (e) { comments = null; }
-    $('send').addEventListener('click', sendAll);
-    refreshSend();
-    // Whether a Claude session watches the page is learned after load, so check again when the person comes back.
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshSend(); });
+async function use(name) {
+  try {
+    return await window.claude.use(name);
+  } catch (e) {
+    return null;
   }
-  start();
-})();
+}
+
+async function start() {
+  $('handled').hidden = !HANDLED.at;
+  if (HANDLED.at) $('handled').textContent = `Last handled by Claude: ${time(HANDLED.at)} · ${HANDLED.summary}`;
+  $('dash-link').hidden = !isWeb(HANDLED.dashboard);
+  $('dash-link').querySelector('a').href = HANDLED.dashboard;
+  render();
+  const db = await use('db');
+  if (!db) {
+    $('notice').hidden = false;
+    return;
+  }
+  store = db.collection('answers');
+  store.onSnapshot((snap) => {
+    answers = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
+    render();
+  }, (e) => console.error('the answers cannot be read', e));
+  comments = await use('comments');
+  $('send').addEventListener('click', sendAll);
+  refreshSend();
+  // Whether a Claude session listens is learned after load, so check again when the person comes back.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshSend(); });
+}
+start();
 </script>
+</body>
+</html>

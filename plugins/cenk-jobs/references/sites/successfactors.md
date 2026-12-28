@@ -1,14 +1,6 @@
-# SuccessFactors: site notes for filling a form
+# SuccessFactors
 
-Read by the applier, and by a session that fills this site's form, with `../filling.md`.
-
-- Draft: no draft known.
-- A SuccessFactors apply link (`talentcommunity/apply/<id>`) opens the site's home page when signed out: not a closed
-  posting; open the job's own page. Signing in there from a job's Apply link can submit at once by quick apply from
-  the stored profile, with no CV or answers: upload the CV to the profile first, or sign in from the site's home page,
-  then apply.
-- SuccessFactors behind a Career Site Builder front end: after sign-in, the Apply link lands on the portal's home
-  page. Open the job by its requisition id inside the signed-in portal (example: search its jobs for `12345`).
-- The visible "Upload a CV" label does nothing; click the `span.addAttachments` icon with `javascript_tool`, and its in-page
-  dialog holds `input[type=file]` (name `fileData1`) for `file_upload`. Start the next upload only after the last one
-  has finished.
+- An apply link (`talentcommunity/apply/<number>`) opened signed out shows the site's home page. The job is not closed: open its own page.
+- Signing in from a job's Apply link may send the application at once, from the stored profile. The person signs in from the home page, and the profile gets the right CV first.
+- After sign-in it may land on the home page: search the job by its number there.
+- "Upload a CV" does nothing: click the icon beside it (`span.addAttachments`); its window holds the file input.
