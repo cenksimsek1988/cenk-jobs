@@ -9,7 +9,6 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cascade  # noqa: E402
 import check  # noqa: E402
-import choices  # noqa: E402
 import cli  # noqa: E402
 import dashboard  # noqa: E402
 import jobs  # noqa: E402
@@ -17,6 +16,7 @@ import jsenv  # noqa: E402
 import model  # noqa: E402
 import recordlib  # noqa: E402
 import runlog  # noqa: E402
+import settings  # noqa: E402
 import store  # noqa: E402
 from privacy import no_pay  # noqa: E402
 
@@ -50,8 +50,8 @@ def start(env, how):
         runlog.append(env, {"step": "run", "result": "stopped", "note": "it had no end"})
         print(f"the run of {last['time'][:16]} had no end: logged as stopped")
     runlog.append(env, {"step": "run", "result": "started", "note": how})
-    settings = " ".join(f"{k}={choices.value(env, k)[0]}" for k in ("APPLY", "ASK_FIRST", "APPLY_FITS", "LETTERS"))
-    print(f"run started ({how}); {settings}")
+    said = " ".join(f"{k}={settings.value(env, k)}" for k in ("ASK_FIRST", "APPLY_FITS", "LETTERS"))
+    print(f"run started ({how}); {said}")
 
 
 def checks(env):
@@ -117,7 +117,7 @@ def noted(env, step, what, do):
 def due(env):
     """whether today's run is still to be done (SEARCH_DAYS, SEARCH_TIME)"""
     now, names = datetime.datetime.now(), ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-    days, at = (env.get("SEARCH_DAYS") or "weekdays").lower(), env.get("SEARCH_TIME") or "19:00"
+    days, at = settings.value(env, "SEARCH_DAYS"), settings.value(env, "SEARCH_TIME")
     wanted = {"daily": names, "weekdays": names[:5], "none": ()}.get(days) or [d for d in names if d in days]
     began = [r["time"] for r in runlog.rows(env) if r.get("step") == "run" and r.get("result") == "started"]
     if names[now.weekday()] not in wanted:

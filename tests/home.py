@@ -39,7 +39,12 @@ ENV = {
 JOBS = {
     "J1": ("Acme", "Backend Engineer", "found", {"location": "Remote, Italy"}),
     "J2": ("Globex", "Tech Lead", "submitted", {"applied": "2026-11-20", "cv": "Backend", "cv_variant": "Backend"}),
-    "J3": ("Initech", "Java Developer", "submitted", {"applied": "2026-11-02", "cv": "Backend", "cv_variant": "Backend"}),
+    "J3": (
+        "Initech",
+        "Java Developer",
+        "submitted",
+        {"applied": "2026-11-02", "cv": "Backend", "cv_variant": "Backend"},
+    ),
     "J4": ("Umbrella", "Engineering Manager", "skipped", {"reason": "fit-hard", "note": "fit: people management only"}),
     "J5": ("Hooli", "Backend Developer", "closed", {"reason": "posting-closed", "note": "the page says closed"}),
     "J6": ("Vandelay", "Platform Engineer", "pending", {"grade": "high"}),
@@ -59,7 +64,16 @@ PREP = {
     "gaps": [],
 }
 # Ended long ago.
-ARCHIVE = {"J90": ("Soylent", "Backend Engineer", "submitted", {"applied": "2026-08-01", "cv": "Backend"}, "rejected", "2026-08-20")}
+ARCHIVE = {
+    "J90": (
+        "Soylent",
+        "Backend Engineer",
+        "submitted",
+        {"applied": "2026-08-01", "cv": "Backend"},
+        "rejected",
+        "2026-08-20",
+    )
+}
 CHECKS = {
     "Stark Arms": {
         "verdict": "exclude",
@@ -86,16 +100,30 @@ CAREER = {
     "profile": {"title": "Backend Engineer", "header_and_contact": {"mail": "jane@example.com"}},
     "experience": [
         {
-            "company": "Acme Bank",
-            "title": "Backend Engineer",
-            "from": "2018-01",
-            "to": "2025-12",
-            "facts": ["Led a team of 4", "Moved payments to Kafka"],
+            "id": "acme-bank",
+            "employer": "Acme Bank",
+            "role": "Backend Engineer",
+            "dates": {"from": "2018-01", "to": "2025-12"},
+            "achievements": [
+                {"text": "Moved payments to Kafka", "evidence": "commit 3f2a9bc"},
+                {"text": "Cut the nightly run to an hour", "status": "pending"},
+            ],
         }
     ],
-    "skills": {"levels": {"Java": "9 years", "Kafka": "3 years", "Python": "studied"}},
-    "form_answers": {"notice_period": "Two weeks"},
-    "learnings": [],
+    "skills": {"levels": [{"level": "At work", "items": ["Java", "Kafka"]}, {"level": "Studied", "items": ["Python"]}]},
+    "preferences": {
+        "locations": {"search_scope": {"text": "Remote in Italy, or Rome"}},
+        "pay": {"private": True, "rule": "at least 60000 EUR gross a year"},
+        "employer_rules": [{"id": "ARMS", "date": "2026-11-01", "text": "No arms makers"}],
+    },
+    "cv_rules": [{"kind": "must_not", "text": "Never name the raise to 60000 EUR"}],
+    "form_answers": {
+        "notice_period": "Two weeks",
+        "pay_expectation": "60000 EUR gross",
+        "start_date": {"answer": "2027-01-10", "status": "pending"},
+    },
+    "decisions": [{"id": "D1", "date": "2026-11-02", "text": "Initech stays allowed", "scope": "employer"}],
+    "learnings": [{"date": "2026-11-05", "source": "chat", "fact": "Ran the Kafka on-call rota for two years"}],
     "never_claim": ["AWS certification"],
 }
 PROFILE = {
@@ -218,6 +246,18 @@ def write(folder):
         folder / "job-search.env",
         "".join(f"{k}={v}\n" for k, v in {"JOB_SEARCH_HOME": folder.as_posix(), **ENV}.items()),
     )
+
+
+def fill(folder):
+    """What setup asks a new person for, into the empty folder init_career_folder.py made: the profile, the career
+    record, one CV with its PDF, one search and where to look."""
+    _put(folder / "profile" / "profile.json", text(PROFILE))
+    _put(folder / "career-records" / "career.json", text(CAREER))
+    _put(folder / "CVs" / "versions" / "1 Backend.json", text(CV))
+    _put(folder / "CVs" / "Jane-Doe-CV-Backend.pdf", "%PDF-1.4 made up\n")
+    _put(folder / "apply" / "searches.json", text({"version": 1, "searches": SEARCHES}))
+    with open(folder / "job-search.env", "a", encoding="utf-8") as f:
+        f.writelines(f"{key}={ENV[key]}\n" for key in ("ROLE_TERMS", "PLACES", "NOT_PLACES", "REMOTE_REGIONS"))
 
 
 def read(folder, job):

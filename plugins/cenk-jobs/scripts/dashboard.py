@@ -30,10 +30,12 @@ import model  # noqa: E402
 import offers  # noqa: E402
 import questions  # noqa: E402
 import runlog  # noqa: E402
+import settings  # noqa: E402
 import store  # noqa: E402
 from privacy import no_pay  # noqa: E402
 
 TEMPLATES = jsenv.SCRIPTS.parent / "templates"
+EVENT_COLOR, EVENT_PREFIX = "3", "Job search ·"  # how the search's events look in Google Calendar (3: Grape)
 PAGES = {  # page: its template, its title, the setting that holds its link
     "dashboard": ("dashboard", "cenk-jobs · Job applications", "DASHBOARD_URL"),
     "questions": ("questions", "cenk-jobs · Questions for you", "QUESTIONS_PAGE"),
@@ -348,13 +350,11 @@ def job_events(rec, events):
     """The job search's events, with only what the page shows: the person's colour or title prefix, a "[job-search:
     <id>]" tag, or an event a hiring step names."""
     named = {str(s["event"]): i for i, j in rec.all.items() for s in j.get("steps") or [] if s.get("event")}
-    color = str(rec.env.get("CALENDAR_COLOR") or "3")
-    prefix = (rec.env.get("CALENDAR_PREFIX") or "Job search · ").strip()
     out = []
     for event in events:
         tag = re.search(r"\[job-search:[^\]]*\]", str(event.get("description") or ""))
         tag = tag[0] if tag else f"[job-search: {named[event.get('id')]}]" if event.get("id") in named else ""
-        if tag or str(event.get("colorId") or "") == color or str(event.get("summary") or "").startswith(prefix):
+        if tag or str(event.get("colorId") or "") == EVENT_COLOR or str(event.get("summary") or "").startswith(EVENT_PREFIX):
             keys = ("id", "summary", "colorId", "start", "end", "location", "hangoutLink", "htmlLink")
             out.append({**{k: event[k] for k in keys if event.get(k)}, **({"description": tag} if tag else {})})
             entries = (event.get("conferenceData") or {}).get("entryPoints") or []
@@ -383,9 +383,9 @@ def calendar(rec, given=None):
 
 def run_line(env, held):
     """The last run and the next one, in one line."""
-    days = (env.get("SEARCH_DAYS") or "weekdays").strip().lower()
+    days = settings.value(env, "SEARCH_DAYS")
     days = "every day" if days == "daily" else days
-    after = "No run scheduled." if days == "none" else f"Next: {days} at {env.get('SEARCH_TIME') or '19:00'}."
+    after = "No run scheduled." if days == "none" else f"Next: {days} at {settings.value(env, 'SEARCH_TIME')}."
     runs = [r for r in held if r.get("step") == "run"]
     if not runs:
         return "No run recorded yet. " + after
@@ -413,8 +413,8 @@ def dashboard(rec, now, events):
         "mail": mail or "not yet",
         "run": run_line(env, held),
         "questions": env.get("QUESTIONS_PAGE") or "",
-        "calendar_color": str(env.get("CALENDAR_COLOR") or "3"),
-        "calendar_prefix": (env.get("CALENDAR_PREFIX") or "Job search · ").strip(),
+        "calendar_color": EVENT_COLOR,
+        "calendar_prefix": EVENT_PREFIX,
     }
     index = [{"key": f"meta:{k}", "group": "meta", "label": v} for k, v in meta.items()]
     index += [

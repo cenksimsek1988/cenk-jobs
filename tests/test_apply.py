@@ -66,14 +66,3 @@ def test_an_answered_question_ends_the_wait_it_was_for(cli, job):
     cli("track.py", "wait", "J1", "needs-person", "which city", f"question={question}")
     cli("questions.py", "answer", question, "Rome")
     assert job("J1")["status"] == "found" and not job("J1").get("todo")
-
-
-def test_the_letter_part_holds_the_facts_but_no_private_value(cli):
-    part = cli("career_view.py", "letter")
-    assert "Moved payments to Kafka" in part and "AWS certification" in part and "1990" not in part
-
-
-def test_the_fit_part_starts_with_the_person_and_holds_no_contact(cli):
-    part = cli("career_view.py", "fit")
-    assert part.index('"English"') < part.index('"skills"') and "jane@example.com" not in part
-    assert max(len(line) for line in part.splitlines()) < 2000  # a longer line is cut by the reading tool

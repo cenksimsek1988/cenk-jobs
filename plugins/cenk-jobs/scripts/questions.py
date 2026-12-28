@@ -31,6 +31,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import career  # noqa: E402
 import cli  # noqa: E402
 import employers  # noqa: E402
 import jobs as events  # noqa: E402
@@ -38,7 +39,6 @@ import jsenv  # noqa: E402
 import model  # noqa: E402
 import offers  # noqa: E402
 import profilelib  # noqa: E402
-import recordlib  # noqa: E402
 import store  # noqa: E402
 
 KINDS = ("fact", "job", "decision", "general", "task")
@@ -280,9 +280,7 @@ def _shown(rec, question, end, clock):
 
 def given(env):
     """The career record's form answers: {key: ...}."""
-    import careerlib
-
-    return careerlib.answers_given(careerlib.record(env))
+    return career.answers_given(career.record(env))
 
 
 class Round:
@@ -398,16 +396,16 @@ class Round:
         key, env = self.profile_key(question), self.rec.env
         waits = titles(self.rec, question.get("jobs") or [])
         if not key:
-            career, base = recordlib.load_or_exit(env, "career", {})
-            answers = career.setdefault("form_answers", {})
-            old, entry = answers.get(question["key"]), {"answer": answer, "date": model.today(), "source": self.source}
+            entry = {"answer": answer, "date": model.today(), "source": self.source, "question": question["text"]}
             if self.typed and self.typed != answer:
                 entry["typed"] = self.typed
-            if old:
-                old = old if isinstance(old, dict) else {"answer": old}
-                entry["history"] = [*(old.get("history") or []), {k: v for k, v in old.items() if k != "history"}]
-            answers[question["key"]] = {**entry, "question": question["text"]}
-            recordlib.save(env, "career", career, base, "questions.py")
+            with career.edit(env) as data:
+                answers = data.setdefault("form_answers", {})
+                old = answers.get(question["key"])
+                if old:
+                    old = old if isinstance(old, dict) else {"answer": old}
+                    entry["history"] = [*(old.get("history") or []), {k: v for k, v in old.items() if k != "history"}]
+                answers[question["key"]] = entry
             self.go += question.get("jobs") or []
             return f'Saved in your records: "{answer[:80]}". Forms take it from there; waiting on it: {waits}.'
         value = answer

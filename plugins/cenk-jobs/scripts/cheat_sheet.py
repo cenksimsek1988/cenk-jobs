@@ -15,11 +15,11 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import documents  # noqa: E402
 import folders  # noqa: E402
 import jsenv  # noqa: E402
 import model  # noqa: E402
 import store  # noqa: E402
-from build_cv import chrome_of  # noqa: E402
 
 TEMPLATE = jsenv.SCRIPTS.parent / "templates" / "cheat-sheet" / "index.html"
 
@@ -95,7 +95,7 @@ def main(argv):
     store.write_file(str(out), page_of(job["employer"], steps[n - 1], blocks, args.columns))
     print(out)
     if args.open:
-        chrome = chrome_of(env)
+        chrome = documents.chrome(env)
         if not chrome:
             sys.exit("Chrome not found: set CHROME in job-search.env, or open the file by hand")
         subprocess.Popen([chrome, "--new-window", f"--app={out.resolve().as_uri()}"])

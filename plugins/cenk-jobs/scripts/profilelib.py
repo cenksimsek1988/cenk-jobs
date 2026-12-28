@@ -1,34 +1,13 @@
-"""cenk-jobs' door to the person's profile. The profile and its lookup belong to the base plugin cenk-base: this file
-loads its lib/profile.py by path from CENK_BASE (set by cenk-base's SessionStart hook for Bash tool commands; the
-standard library has a module named profile) and adds only what cenk-jobs needs: its settings, a job-search.env
-PROFILE line of an old install.
+"""The door to the person's profile, which the plugin cenk-base keeps: name, contact, birth date, permissions.
 
-Settings (0.88.0; cenk-base 0.3.0 or later, 0.92.0): every read goes through cenk-base's read_setting with
-cenk-jobs' key list (setting-keys/cenk-jobs.json: draft_answers, form_facts) and the job-search folder named, so the
-folder's cenk-settings.json wins over the profile. The topics read: cenk-jobs, contact (preferred_channel,
-allowed_channels, an address for each channel) and consent (required_to_apply; consent.optional is never read: an
-optional box stays off). A write of a setting says where it applies: --common (the profile, every cenk plugin) or
---here (this job-search folder only). Example: profilelib.py set settings.cenk-jobs.draft_answers true --common --yes.
-A cenk-base without read_setting (older than 0.3.0) cannot be used: every profile read says to update it (MISSING).
-cenk-base's raw setting() (deprecated in its 0.4.0) is never called.
+    profilelib.py get person.name | get cenk-jobs form_facts | set person.phone "..." | list | erase <key> | home | path
+    profilelib.py create [<folder>] | pin <folder> | full        cenk-base's own commands: its README says more
 
-Lookup (cenk-base's, first match wins): CENK_HOME; cenk/profile.json in a Google Drive "My Drive" folder; cenk/ in the
-Claude config folder; then old places, read with a note to move: CENK_PROFILE (a PROFILE line in job-search.env counts
-as it, when CENK_PROFILE is unset), the workbench setting profile_path, claude/profile.json in "My Drive", then in the
-Claude config folder. Set and erase refuse an old place; create copies it to the cenk folder.
-
-python -I profilelib.py [--env <job-search.env>] <command>
-  the commands of cenk-base's lib/profile.py, with cenk-jobs' key list and the job-search folder passed on: home |
-  path | get <topic> <key> | get <key> | list [<topic>] [--json] [--permissions] |
-  set <key> <value|-> [--old <value>] [--yes] [--here|--common] | erase <key> [--yes] [--here|--common] |
-  full [--off] [--yes] [--here|--common] | create [<folder>] | pin <folder> [--yes]
-  Example: profilelib.py get cenk-jobs form_facts (birth_date, address; none for no item)
-  After erase it also lists the backups move_to_profile.py --remove-old left, which may still hold the value.
-  Also, cenk-jobs' own: coordinator: the path of cenk-base's shared coordinator rules (cenk-base 0.2.0 or later);
-  exit 1 when missing.
-Exit: cenk-base's (0 done, 1 refused, 2 bad arguments, 3 the file holds another value than --old says); 1 when
-cenk-base is not found.
+A value goes from here to a form, never into a chat, a file or a letter that did not ask for it. Settings of the topic
+cenk-jobs are named in setting-keys/cenk-jobs.json; cenk-settings.json in the job-search folder wins over the profile.
+In code: load(env) is {data, exists, error, ...}, person(env) what a letter's head needs.
 """
+
 import importlib.util
 import os
 import re
@@ -37,232 +16,129 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jsenv  # noqa: E402
 
-PLUGIN = "cenk-jobs"
-KEYS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "setting-keys")
-MISSING = ("cenk-base is not loaded (CENK_BASE is not set or has no lib/profile.py): cenk-jobs cannot read the "
-           "person's profile. Either cenk-base is not installed or enabled (a plain plugin update does not install "
-           "it: run `claude plugin install cenk-jobs@cenk`, or cenk-jobs@<its marketplace>, again), or this session "
-           "started before it was (start a new one), or the command ran outside the Bash tool (PowerShell does not "
-           "get CENK_BASE: use Git Bash).")
+KEYS = str(jsenv.SCRIPTS.parent / "setting-keys")
+MISSING = (
+    "cenk-base cannot be used, so the person's profile cannot be read: install or update that plugin, then start a "
+    "new session. A command outside the Bash tool lacks CENK_BASE, the folder it is in."
+)
 
 
-USED = ("ProfileError", "ABSENT", "FORBIDDEN", "same", "text_of", "cloud_note", "move_message", "missing_message",
-        "locate", "load", "get", "set_value", "main",
-        "read_setting", "settings_report")  # the last two: cenk-base 0.3.0 (key lists, the folder's layer)
-
-
-def load_base():
-    """cenk-base's lib/profile.py as a module, or None; a base that fails to load or lacks a name cenk-jobs uses adds
-    the cause to MISSING, so check_setup.py still reports it."""
-    global MISSING
-    folder = os.environ.get("CENK_BASE", "").strip()
-    path = os.path.join(folder, "lib", "profile.py") if folder else ""
-    if not path or not os.path.isfile(path):
+def _base():
+    """cenk-base's lib/profile.py as a module; None when it is not there or too old."""
+    path = os.path.join(os.environ.get("CENK_BASE", "").strip(), "lib", "profile.py")
+    if not os.path.isfile(path):
         return None
+    spec = importlib.util.spec_from_file_location("cenk_profile", path)  # Python has a module "profile" of its own
+    module = importlib.util.module_from_spec(spec)
     try:
-        spec = importlib.util.spec_from_file_location("cenk_profile", path)
-        module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        lacking = [name for name in USED if not hasattr(module, name)]
-    except Exception as problem:  # noqa: BLE001 - any failure means no usable base; the cause is reported
-        MISSING = f"{path} cannot be used ({problem}). " + MISSING
+    except Exception:  # noqa: BLE001 - whatever is wrong with it, the answer is MISSING
         return None
-    if lacking:  # an old cenk-base: only the update fixes it, so the install advice is left out (0.92.0)
-        MISSING = (f"{path} cannot be used (no {', '.join(lacking)}): update cenk-base (claude plugin update "
-                   "cenk-base@cenk), then start a new session. cenk-base is not loaded.")
-        return None
-    return module
+    return module if hasattr(module, "read_setting") else None
 
 
-base = load_base()
-
-if base:
-    ProfileError, ABSENT, FORBIDDEN = base.ProfileError, base.ABSENT, base.FORBIDDEN
-    same, text_of, cloud_note, move_message = base.same, base.text_of, base.cloud_note, base.move_message
-else:
-    class ProfileError(Exception):
-        def __init__(self, message, code):
-            super().__init__(message)
-            self.code = code
-    ABSENT = object()
-    FORBIDDEN = {"__proto__", "constructor", "prototype"}
-
-    # cenk-base's names with no base: need() raises ProfileError(MISSING) (0.81.0: an AttributeError)
-    def same(a, b):
-        return need()
-
-    def text_of(value):
-        return need()
-
-    def cloud_note(path):
-        return need()
-
-    def move_message(profile):
-        return need()
+base = _base()
 
 
-def need():
+class NoBase(Exception):
+    """Raised as ProfileError where there is no cenk-base."""
+
+    code = 1
+
+
+ProfileError = base.ProfileError if base else NoBase
+ABSENT = base.ABSENT if base else object()
+
+
+def _need():
     if not base:
-        raise ProfileError(MISSING, 1)
+        raise ProfileError(MISSING)
     return base
 
 
-def coordinator_rules():
-    """The path of cenk-base's shared coordinator rules (references/coordinator.md, from cenk-base 0.2.0)."""
-    need()
-    path = os.path.join(os.environ["CENK_BASE"].strip(), "references", "coordinator.md")
-    if not os.path.isfile(path):
-        raise ProfileError(f"{path} is missing: cenk-jobs' coordinator needs cenk-base 0.2.0 or later. Run "
-                           "`claude plugin update cenk-base@cenk` (or cenk-base@<its marketplace>), then start a "
-                           "new session.", 1)
-    return path
-
-
-def old_profile_line(env):
-    """A PROFILE line in job-search.env (before 0.36.0) is read as cenk-base's old place CENK_PROFILE: found only when
-    the cenk folder holds no profile, with a note to move it."""
-    if env is not None and env.get("PROFILE") and not os.environ.get("CENK_PROFILE", "").strip():
-        os.environ["CENK_PROFILE"] = env.path("PROFILE")
-
-
-def locate(env=None, **where):
-    old_profile_line(env)
-    return need().locate(**where)
-
-
-def load(env=None, **where):
-    """cenk-base's load: {home, path, scope, old, suggested, exists, data, error}, and folder: the job-search folder
-    (env's main folder, None without env), whose cenk-settings.json the settings read first. Without cenk-base: no
-    profile, and missing_message says why."""
+def load(env=None):
+    """{data, exists, error, path, suggested ...}, and folder: the job-search folder, whose settings come first."""
     folder = env.home if env is not None else None
-    if not base:
-        return {"home": None, "path": None, "scope": None, "old": False, "suggested": None, "exists": False,
-                "data": {}, "error": None, "no_base": True, "folder": folder}
-    old_profile_line(env)
-    return dict(base.load(**where), folder=folder)
+    held = base.load() if base else {"exists": False, "data": {}, "error": None, "path": None, "no_base": True}
+    return {**held, "folder": folder}
 
 
 def missing_message(profile):
-    return MISSING if profile.get("no_base") else need().missing_message(profile)
+    return MISSING if profile.get("no_base") else _need().missing_message(profile)
 
 
-def get(key, env=None, **where):
-    old_profile_line(env)
-    return need().get(key, **where)
+def get(key, env=None):
+    return _need().get(key)
 
 
-def set_value(key, value, old=ABSENT, env=None, yes=False, **where):
-    old_profile_line(env)
-    return need().set_value(key, value, old, yes, **where)
+def set_value(key, value, old=ABSENT, env=None):
+    """Write one value. old: what it must hold now, else ProfileError with code 3."""
+    return _need().set_value(key, value, old)
 
 
 def setting(profile, topic, key):
-    """A setting's value in force: a bool, a word, a list of words, a text, or None (a text not set). profile: load()'s
-    answer (its folder: the job-search folder, whose cenk-settings.json wins). cenk-base's read_setting with
-    cenk-jobs' key list (ProfileError: code 2 a key no list names, code 1 a held value the key does not take, a file
-    that cannot be read; no cenk-base: MISSING). Example: setting(p, "cenk-jobs", "draft_answers") -> True."""
-    return need().read_setting(profile, topic, key, [KEYS_DIR], profile.get("folder"))
+    """A setting in force. Example: setting(load(env), "cenk-jobs", "draft_answers") is True."""
+    return _need().read_setting(profile, topic, key, [KEYS], profile.get("folder"))
 
 
 def form_facts(profile):
-    """The guarded items the setting form_facts lets forms answer: [] when it is unset, or when it holds a value its
-    key does not take (an ID number never is one: check_setup.py names it)."""
+    """The guarded items (birth date, address ...) the person lets forms ask the profile for."""
     try:
-        return list(setting(profile, PLUGIN, "form_facts"))
+        return list(setting(profile, "cenk-jobs", "form_facts"))
     except ProfileError:
         return []
 
 
-def settings_report(profile):
-    """cenk-base's settings_report for cenk-jobs (its key list, the job-search folder): {layers, rows, problems,
-    notes}. ProfileError for a broken key list or a file that cannot be read, or no cenk-base (MISSING)."""
-    return need().settings_report(profile, [KEYS_DIR], profile.get("folder"))
-
-
 def contact(profile):
-    """How a form may reach the person, for the applier's brief: {"preferred": <channel>, "values": {channel:
-    address}}, only the allowed channels (contact.allowed_channels) that hold an address (contact.<channel>: the
-    folder's, else the profile's setting, else its fact person.*). The preferred channel only when it is allowed.
-    ProfileError as setting's."""
-    allowed = setting(profile, "contact", "allowed_channels")
+    """How a form may reach the person: {"preferred": channel, "values": {channel: address}}, allowed channels only."""
+    values = {c: setting(profile, "contact", c) for c in setting(profile, "contact", "allowed_channels")}
+    values = {channel: str(value) for channel, value in values.items() if value}
     preferred = setting(profile, "contact", "preferred_channel")
-    values = {}
-    for channel in allowed:
-        value = setting(profile, "contact", channel)
-        if value:
-            values[channel] = str(value)
     return {"preferred": preferred if preferred in values else "", "values": values}
 
 
-NAME_LINES = ("PERSON_NAME", "NAME_ON_CV", "CONTACT_LINE")
-
-
 def person(env):
-    """The person's name facts for letters, CV and letter file names, form briefs and usage-report redaction:
-    {name, first, name_on_cv, contact_line}. A job-search.env line overrides (PERSON_NAME, NAME_ON_CV, CONTACT_LINE),
-    for a person who wants another one; else the profile: person.name, that name in capitals, and the contact line
-    "<city> · <phone> · <email> · <LinkedIn>" (person.location, phone, email, links.linkedin; never the home address).
-    Example: "Rome · +39 06 0000 0000 · jane@example.com · linkedin.com/in/jane-doe". The profile is read only when a
-    line is missing; without cenk-base its facts stay empty."""
-    own = {}
-    if not all(env.get(k) for k in NAME_LINES):
-        data = load(env).get("data") or {}
-        own = data.get("person") if isinstance(data.get("person"), dict) else {}
+    """{name, first, name_on_cv, contact_line} for letters and briefs: the settings of those names, else the profile."""
+    own = (load(env)["data"] or {}).get("person") or {}
     name = env.get("PERSON_NAME") or str(own.get("name") or "").strip()
-    return {"name": name, "first": (name.split() or [""])[0], "name_on_cv": env.get("NAME_ON_CV") or name.upper(),
-            "contact_line": env.get("CONTACT_LINE") or contact_line(own)}
+    return {
+        "name": name,
+        "first": (name.split() or [""])[0],
+        "name_on_cv": env.get("NAME_ON_CV") or name.upper(),
+        "contact_line": env.get("CONTACT_LINE") or _contact_line(own),
+    }
 
 
-def contact_line(own):
-    """The letters' contact line from the profile's person facts (see person)."""
+def _contact_line(own):
+    """Example: "Rome · +39 06 555 0100 · jane@example.com · linkedin.com/in/jane-doe". Never the home address."""
     where = own.get("location")
     city = where.get("city") if isinstance(where, dict) else str(where or "").split(",")[0].strip()
-    links = own.get("links") if isinstance(own.get("links"), dict) else {}
-    linkedin = re.sub(r"^https?://(www\.)?", "", str(links.get("linkedin") or "")).rstrip("/")
+    linkedin = re.sub(r"^https?://(www\.)?", "", str((own.get("links") or {}).get("linkedin") or "")).rstrip("/")
     return " · ".join(str(x) for x in (city, own.get("phone"), own.get("email"), linkedin) if x)
 
 
-def env_of(argv):
-    """The job-search.env from --env (removed from argv), else the one jsenv finds, else None."""
-    if "--env" in argv:
-        i = argv.index("--env")
-        if i + 1 >= len(argv):
-            raise ProfileError("--env needs a path.", 2)
-        explicit = argv[i + 1]
-        del argv[i:i + 2]
-        return jsenv.load(explicit)
-    try:
-        return jsenv.load(None, __file__)
-    except SystemExit:
-        return None
-
-
 def main(argv):
-    argv = list(argv)
-    if argv == ["coordinator"]:  # before env_of: a broken job-search.env must not hide a missing cenk-base
-        print(coordinator_rules())
+    """cenk-base's commands, with this plugin's setting names and the job-search folder."""
+    if not argv or "--help" in argv[:2]:
+        print(__doc__.strip())
         return
-    env = env_of(argv)
-    if argv == ["coordinator"]:
-        print(coordinator_rules())
-        return
-    old_profile_line(env)
-    # cenk-jobs' key list and the job-search folder: a setting's write names --common or --here
-    need().main(argv, key_dirs=[KEYS_DIR], folder=env.home if env is not None else None)
-    if argv[:1] == ["create"] and env is not None and env.get("PROFILE"):
-        print(f"Remove the PROFILE line from {env.file} after the person's yes: cenk-jobs no longer reads it, and "
-              "CENK_PROFILE above means that line.")
+    explicit = None
+    if "--env" in argv:
+        at = argv.index("--env")
+        explicit, argv = (argv[at + 1 : at + 2] or [None])[0], argv[:at] + argv[at + 2 :]
+    try:
+        folder = jsenv.load(explicit, __file__).home
+    except SystemExit:
+        folder = None  # before setup there is no job-search folder: the profile alone
+    _need().main(argv, key_dirs=[KEYS], folder=folder)
 
 
 if __name__ == "__main__":
-    import cli  # --help: this docstring, as every script's (0.83.0: cenk-base's usage line, exit 2)
-    cli.helped(__doc__, __file__)
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-        sys.stdin.reconfigure(encoding="utf-8")
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    sys.stdin.reconfigure(encoding="utf-8")
     try:
         main(sys.argv[1:])
-    except ProfileError as e:
-        print(e, file=sys.stderr)
-        sys.exit(e.code)
+    except ProfileError as fault:
+        print(fault, file=sys.stderr)
+        sys.exit(fault.code)

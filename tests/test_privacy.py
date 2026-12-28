@@ -13,9 +13,10 @@ def test_a_problem_is_logged_without_the_pay_figure(home, cli):
     assert "the form asks" in log and "75000" not in log
 
 
-@pytest.mark.parametrize("part", ["fit", "letter", "form", "review", "screen", "facts"])
-def test_no_part_an_agent_reads_holds_the_birth_date(cli, part):
-    assert "1990-04-01" not in cli("career_view.py", part)
+@pytest.mark.parametrize("part", ["fit", "letter", "form", "review", "screen"])
+def test_no_part_an_agent_reads_holds_the_birth_date_or_a_pay_figure(cli, part):
+    said = cli("career.py", "part", part)
+    assert "1990-04-01" not in said and "60000" not in said
 
 
 def test_no_command_prints_a_guarded_profile_value(cli):

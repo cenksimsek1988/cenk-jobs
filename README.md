@@ -184,9 +184,9 @@ plugins/cenk-jobs/skills/<name>/SKILL.md setup, coordinate, search, plan, apply,
 plugins/cenk-jobs/scripts/               the work a model is not needed for: records, search, pages, CV and letter files
 plugins/cenk-jobs/workflows/             screen-and-prepare.js: screens new employers under your own employer
                                          rules (one check per category) and prepares the cleared jobs
-plugins/cenk-jobs/templates/             job-search.env.template, employer-rules.json (the default rules), an
-                                         example CV version, an example tracker-settings file, the withdrawal
-                                         email, the dashboard page and its store documents
+plugins/cenk-jobs/templates/             employer-rules.json (the default rules), career-parts.json (what each agent
+                                         reads of you), an example CV version and story card, the withdrawal email
+                                         and the pages; the settings file is made from scripts/settings.py
 plugins/cenk-jobs/data/employer-research.json   published facts about employers, each with its source and date
 ```
 
