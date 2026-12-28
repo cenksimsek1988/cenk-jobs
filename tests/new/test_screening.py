@@ -41,8 +41,8 @@ JAVA = [req("Java")]
     ([], [req("Senior engineer", "title"), req("Java")], "high"),
 ])
 def test_the_gaps_give_the_grade(choices, gaps, requirements, grade):
-    job = {"action": "apply", "title": "Engineer", "read": "full", "must_haves": ["Java"], "gaps": gaps,
-           "requirements": requirements}
+    job = {"action": "apply", "title": "Engineer", "read": "full", "gaps": gaps, "requirements": requirements,
+           "must_haves": [r["text"] for r in requirements]}
     assert choices.grade(job)[0] == grade
 
 

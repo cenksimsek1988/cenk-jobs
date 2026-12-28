@@ -52,7 +52,7 @@ CAREER = {
     "skills": {"levels": {"Java": "9 years", "Kafka": "3 years", "Python": "studied"}},
     "form_answers": {"notice_period": "Two weeks"}, "learnings": [], "never_claim": ["AWS certification"],
 }
-PROFILE = {"schema": 1, "person": {"first_name": "Jane", "last_name": "Doe", "email": "jane@example.com",
+PROFILE = {"schema": 1, "person": {"name": "Jane Doe", "first_name": "Jane", "last_name": "Doe", "email": "jane@example.com",
                                    "phone": "+39 06 555 0100", "birth_date": "1990-04-01",
                                    "languages": [{"language": "English", "level": "C1"},
                                                  {"language": "Italian", "level": "native"}]}}

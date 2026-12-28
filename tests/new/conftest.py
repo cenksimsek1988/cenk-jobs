@@ -16,6 +16,8 @@ CENK_BASE = os.environ.get("CENK_BASE") or str(ROOT.parent / "cenk-base")
 
 
 def pytest_configure(config):
+    if not os.path.isfile(os.path.join(CENK_BASE, "lib", "profile.py")):
+        pytest.exit(f"no cenk-base in {CENK_BASE}: clone it beside this repository, or name it in CENK_BASE", 2)
     config.addinivalue_line("markers", "may_ask(host): the script under test may ask this host; the answer is a refusal")
 
 
