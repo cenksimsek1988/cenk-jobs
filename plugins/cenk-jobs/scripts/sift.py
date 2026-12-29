@@ -98,7 +98,8 @@ def to_read(run):
 
 
 def own_link(job):
-    return (job.get("found") or {}).get("by") == offers.PERSON
+    """Whether the person asked for this very posting: they sent its link, or said to prepare it."""
+    return (job.get("found") or {}).get("by") == offers.PERSON or bool(job.get("asked_for"))
 
 
 def titles_to_judge(run):
@@ -277,7 +278,8 @@ def fit_schema(cvs):
     kinds = tuple(kind for kind in grade.KINDS if kind != "pay_below")  # that one is worked out from the pay it states
     ask = obj(quote=str, held=("yes", "near", "no"), fact=str, kind_=kinds)
     pay = obj(top=float, currency=str, per=fx.PERIODS)
-    return obj(jobs=[obj(id=str, asks=[ask], hires_in=[str], pay_=pay, setup=str, cv=cvs, closed=str, reason=str)])
+    return obj(jobs=[obj(id=str, asks=[ask], hires_in=[str], pay_=pay, setup=str, cv=cvs, closed=str, cut_=bool,
+                         reason=str)])  # fmt: skip
 
 
 def fit_plan(run):
@@ -330,8 +332,10 @@ def to_prep(run, job_id, row):
     """A fit check's answer as the job keeps it (prep): the requirements, the gaps, the CV, where to apply."""
     job, text = run.rec.jobs[job_id], ad_text(run.env, job_id)
     gaps = [gap(ask, ad(run, job_id)) for ask in row["asks"] if ask["held"] != "yes"]
-    figure, least = places.pay_for(places.pay_table(run.env), job.get("location")), rules.least_pay(run.env)
-    pay = grade.pay_gap(row.get("pay"), figure or (f"{least[0]} {least[1].upper()} a year" if least else ""))
+    table, least = places.pay_table(run.env), rules.least_pay(run.env)
+    figure = places.pay_for(table, job.get("location"))
+    floor = [f"{least[0]} {least[1].upper()} a year"] if least else table.values()  # for a place with no figure
+    pay = grade.pay_gap(row.get("pay"), [figure] if figure else floor)
     link = model.apply_url(job)
     return {
         "action": "apply",
@@ -364,9 +368,15 @@ def fit_take(run, held):
     rows = {row["id"]: row for answer in held.values() if answer for row in answer["jobs"]}
     asked = about(run)
     for job_id in asked:
-        if job_id in rows:
-            prep = to_prep(run, job_id, rows[job_id])
-            attach(run, job_id, grade.graded(prep, run.rec.jobs[job_id]["title"], run.rules))
+        if job_id not in rows:
+            continue
+        if rows[job_id].get("cut") and len(rows[job_id]["asks"]) < 3 and ad_text(run.env, job_id):
+            os.remove(read_text.file_of(run.env, job_id))  # the next run reads its page again
+            unread(run, job_id)
+            continue
+        prep = to_prep(run, job_id, rows[job_id])
+        wanted = job_id in run.state["prepare"]
+        attach(run, job_id, grade.graded(prep, run.rec.jobs[job_id]["title"], run.rules, wanted))
     fits = nothing_twice(run, [i for i in asked if run.rec.jobs[i]["status"] == "pending"])
     if asked:
         run.count("fit", len(asked), len(fits), high=sum(run.rec.jobs[i]["grade"] == "high" for i in fits))

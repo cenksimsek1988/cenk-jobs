@@ -6,6 +6,28 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.135.0] - 2026-12-29
+
+What the first full run of 0.132.0 showed.
+
+### Added
+- `screen.py start --prepare <id>` takes any job of the records the person asks for: one only just added, or one a check
+  had left out. Only a hard gap or an excluded employer still ends it (`asked_for` in its record).
+- `employer.py own ... excluded=yes`, and the same answer from the second check: the person's own notes on a category can
+  exclude an employer whose level alone would only be discussed.
+
+### Changed
+- A posted pay in another currency is compared with the pay rule at a rough rate: far under it (25%) ends the job. TRY is
+  not compared. Where a place has no figure of its own, the lowest one of the pay table counts.
+- Without network the Greenhouse boards are read without their ads' texts: 34 of 41 had come back cut.
+- Remote Rocketship's technology filter is asked only on the page of that title, the one place the site heeds it: the
+  same pages were read twice.
+
+### Fixed
+- An ad whose text breaks off before its requirements is read again in the next run, not graded on what is there.
+- A form that asks for "your rate" with no period gets an hour's; a figure whose form names neither currency nor period
+  is written with both.
+
 ## [0.134.0] - 2026-12-29
 
 The pages in another language. No record changes. Both pages count as changed once after this update, because their

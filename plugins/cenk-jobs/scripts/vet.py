@@ -105,7 +105,7 @@ def employer_take(run, held):
 
 # --- the second check ---
 
-SECOND = obj(findings=[obj(category=str, stands=bool, level=employers.OWN_LEVELS, why=str)])
+SECOND = obj(findings=[obj(category=str, stands=bool, level=employers.OWN_LEVELS, excluded_=bool, why=str)])
 
 
 def doubtful(run, book, name):
@@ -147,7 +147,7 @@ def second_take(run, held):
             if book.checks(name).get(row["category"], {}).get("status") != "flagged":
                 continue
             if row["stands"]:
-                book.second_check(name, row["category"], row["level"], row["why"])
+                book.second_check(name, row["category"], row["level"], row["why"], bool(row.get("excluded")))
             else:
                 fact = f"a finding was refuted: {row['why']}"
                 book.record(name, {row["category"]: {"status": "clear", "fact": fact}})

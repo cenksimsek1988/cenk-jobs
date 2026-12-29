@@ -28,7 +28,7 @@ The person decides which employers they do not work for. Their rules are in `car
 - A decision of the person never changes a finding, and a finding never a decision.
 - A state is a category only when the person named it. Never infer one.
 
-`employer.py own` holds a finding against the person's own notes on that category, when they have some.
+`employer.py own` holds a finding against the person's own notes on that category, when they have some. Notes whose words exclude such an employer win over what its level would do: `excluded=yes`.
 
 ## The person's word
 
