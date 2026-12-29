@@ -16,7 +16,7 @@ All in `plugins/cenk-jobs/scripts/`. A lower layer does not import a higher one.
 
 | Layer | Modules |
 |---|---|
-| Base: files, words, comparisons | `store` (read, lock, write whole), `model` (what a job is), `jsenv` and `settings` (the person's settings), `links`, `places`, `names`, `privacy`, `web`, `posting`, `profilelib`, `runlog`, `folders` |
+| Base: files, words, comparisons | `store` (read, lock, write whole), `model` (what a job is), `jsenv` and `settings` (the person's settings), `links`, `places`, `names`, `privacy`, `web`, `posting`, `profilelib`, `runlog`, `folders`, `page_texts` |
 | Domain: one topic each | `jobs` (every event of a job), `employers`, `offers` (which postings are one job), `logins`, `career`, `stories`, `documents`, `fx`, `questions` |
 | Rules | `rules` (an ad's own words), `vectors` (titles by meaning), `grade` (gaps to a grade) |
 | Views | `views`, `brief`, `check`, `dashboard` |
@@ -56,17 +56,17 @@ The main folder is the person's. `job-search.env` in it names the settings.
 5. The person says yes. `track.py brief` writes one file for the applier agent, which fills the form.
 6. `track.py sent` records it; mails add steps and an outcome through `track.py`; `dashboard.py render` shows it.
 
-A screening keeps its state in its folder. After a crash the same `screen.py next` goes on.
+After a crash the same `screen.py next` goes on: the state is in its folder.
 
 ## Where to add
 
-**A job source.** In `sources.py`: the address in `ADDRESS`, its name in `BOARDS` (one employer) or `FEEDS` (many), a function from one entry of its answer to a `Posting`, and its line in `parse`; more than one page in `further`. An entry in the table of sources in `tests/test_search.py` runs the common tests on it. Then `searches.py add ... source=<name>`.
+**A job source.** In `sources.py`: the address in `ADDRESS`, its name in `BOARDS` (one employer) or `FEEDS` (many), a function from one entry of its answer to a `Posting`, and its line in `parse`; more than one page in `further`. A row in the sources table of `tests/test_search.py` tests it. Then `searches.py add ... source=<name>`.
 
 **A filter that needs no model.** A function `(p, given) -> why` in `filters.py` and a row in `FILTERS`. A rule on the ad's text goes into `rules.py`. It must be certain: a wrong pass costs one check, a wrong drop loses a job. Add cases to `evals/cases.jsonl`.
 
 **A step with a prompt.** A file in `prompts/` with `{slots}`, a plan and a take function in the module it belongs to, a `Stage` in `screen.py`, and its model in `MODELS`. The schema is built with `tasks.obj`. Outside text goes in through `tasks.quoted`. `tests/agents.py` plays the agent.
 
-**A row or a list on a page.** The data in `dashboard.py` (`actions` for something to do), the drawing in `templates/dashboard/index.html`. The page gets JSON and works out only what depends on the reader's clock. `tests/page_cases.js` draws it.
+**A row, a list or a text on a page.** The data in `dashboard_data.py` (`actions` for something to do), as codes; the words in `templates/texts/`; the drawing in `templates/dashboard/index.html`. The page works out what depends on the reader's clock. `tests/page_cases.js` draws it.
 
 **A setting.** One line in the tables of `settings.py`: default, allowed values, meaning. `settings.py show`, the check and a new person's file follow from it.
 

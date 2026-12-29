@@ -38,6 +38,7 @@ import jobs as events
 import jsenv
 import model
 import offers
+import page_texts
 import profilelib
 import store
 
@@ -257,9 +258,18 @@ def page(rec):
         order = (not end, end[0] if end else clock, question.get("category_label", ""), question["asked"], qid)
         rows.append((order, {"id": qid, **_shown(rec, question, end, clock)}))
     handled = rec["questions"].get("handled") or {}
-    status = {"at": handled.get("at", ""), "summary": handled.get("summary", ""), "open": n_open,
+    status = {"at": handled.get("at", ""), "summary": _summary(handled.get("summary", "")), "open": n_open,
               "dashboard": rec.env.get("DASHBOARD_URL") or ""}  # fmt: skip
     return {"questions": [row for _, row in sorted(rows, key=lambda row: row[0])], "status": status}
+
+
+def _summary(text):
+    """What was last handled, for the page to say. The records keep it in words: "2 recorded, 1 to discuss"."""
+    said = re.fullmatch(r"(\d+) recorded(?:, (\d+) to discuss)?", text)
+    if not said:
+        return [text] if text else []
+    out = [page_texts.message("handled.recorded", n=int(said[1]))]
+    return out + ([page_texts.message("handled.discuss", n=int(said[2]))] if said[2] else [])
 
 
 def _first_end(rec, question):
@@ -280,16 +290,15 @@ def _is_recent(question, clock):
 
 
 def _shown(rec, question, end, clock):
-    text = question["text"]
-    if end:
-        text += f": posting {'ended' if end[0] < clock else 'ends'} {model.ends_text(end, clock)}"
     last = (question.get("earlier") or [{}])[-1]
+    ends = end and (end[0].isoformat(timespec="minutes") if end[1] else end[0].date().isoformat())
     keys = ("kind", "detail", "source", "employer", "role", "placeholder", "note", "noted_at", "options", "task",
             "link", "personal")  # fmt: skip
     row = {
         **{k: question.get(k) for k in keys},
-        "text": text,
-        "earlier": ", ".join(filter(None, (last.get("answer"), last.get("date")))),
+        "text": question["text"],
+        "ends": ends,
+        "earlier": {k: last[k] for k in ("answer", "date") if last.get(k)},
         "jobs": [label(rec, j) for j in question["jobs"]][:8],
         "category": question.get("category_label"),
         "urgent": bool(end and clock <= end[0] < clock + datetime.timedelta(days=1)),

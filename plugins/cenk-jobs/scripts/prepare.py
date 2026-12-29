@@ -218,7 +218,8 @@ def typed_pay(run, job_id, row):
         except (SystemExit, KeyError):  # no rate to be had
             return ""
     amount = round(amount, 2)
-    return str(math.ceil(amount / 100) * 100 if past else fx.typed(amount, wanted, asked))
+    figure = str(math.ceil(amount / 100) * 100 if past else fx.typed(amount, wanted, asked))
+    return figure if row.get("currency") or row.get("per") else f"{figure} {wanted} a {asked}"  # the form named neither
 
 
 def pay_rule(run, job_id):

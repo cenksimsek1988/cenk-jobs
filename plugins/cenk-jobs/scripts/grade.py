@@ -96,19 +96,34 @@ def outside(location, rules):
 A_YEAR = {"year": 1, "month": 14, "day": 230, "hour": 1880}  # generous: a wrong pass costs less than a wrong skip
 
 
-def pay_gap(stated, figure):
-    """The gap between an ad's highest pay ({"top": 50000, "currency": "EUR", "per": "year"}) and the person's figure
-    for its place ("75000 EUR gross a year"): more than 10% under is hard. None when there is no gap or no comparison;
-    its words hold no figure."""
-    own = fx.figure(figure)
-    if not own or not stated or stated["top"] <= 0 or stated["currency"].upper() != own[1]:
+# Units a euro, near enough to tell a pay far under the rule; a currency that moves fast (TRY) is not compared.
+ROUGHLY = {"EUR": 1, "USD": 1.12, "GBP": 0.86, "CHF": 0.95, "PLN": 4.3, "SEK": 11, "NOK": 11.5, "DKK": 7.46, "CZK": 25}
+
+
+def pay_share(stated, figure):
+    """(an ad's highest pay as a share of the person's figure, the share under which it is far too low); None when the
+    two cannot be compared."""
+    own, currency = fx.figure(figure), stated["currency"].upper()
+    if not own or currency != own[1] and not {currency, own[1]} <= ROUGHLY.keys():
         return None
-    amount, _, per = own
-    same = stated["per"] == per
-    share = stated["top"] / amount if same else stated["top"] * A_YEAR[stated["per"]] / (amount * A_YEAR[per])
+    amount, wanted, per = own
+    top = stated["top"]
+    if stated["per"] != per:
+        top *= A_YEAR[stated["per"]] / A_YEAR[per]
+    if currency == wanted:
+        return top / amount, 0.9
+    return top / ROUGHLY[currency] * ROUGHLY[wanted] / amount, 0.75
+
+
+def pay_gap(stated, figures):
+    """The gap between an ad's highest pay ({"top": 50000, "currency": "EUR", "per": "year"}) and the lowest of the
+    person's figures ("75000 EUR gross a year"): more than 10% under is hard, 25% when the currencies differ. None when
+    there is no gap or no comparison; its words hold no figure."""
+    shares = [pay_share(stated, figure) for figure in figures] if stated and stated["top"] > 0 else []
+    share, far = max(filter(None, shares), default=(1, 0))
     if share >= 1:
         return None
-    if share < 0.9:
+    if share < far:
         return {"kind": "hard", "what": "pay far under the pay rule"}
     return {"kind": "pay_below", "what": "pay under the pay rule"}
 
@@ -145,11 +160,13 @@ def grade_of(prep, rules):
     return word, ""
 
 
-def graded(prep, title, rules):
-    """The prep with its grade, a skip with its reason when the person does not go that far down."""
+def graded(prep, title, rules, wanted=False):
+    """The prep with its grade, a skip with its reason when the person does not go that far down. wanted: they asked for
+    this very job, so only a hard gap ends it."""
     gaps = prep.get("gaps") or []
     prep = {**prep, "gaps": gaps + title_gap(title, gaps, rules.work)}
     word, why = grade_of(prep, rules)
+    why = "" if wanted and word else why
     return {**prep, "grade": word, **({"action": "skip", "reason": why} if why else {})}
 
 

@@ -2,8 +2,9 @@
 
 screen.py start <folder> [--search <file>] [--check "<employer>"] [--prepare <id>]
     opens a screening in an empty folder. --search: the postings of a search file (collect.py --out). --check:
-    the full check of an employer before its first hiring step. --prepare: a listed fit the person wants although it
-    lacks something the ad asks. --check and --prepare may be given more than once.
+    the full check of an employer before its first hiring step. --prepare: a job of the records the person asks for: a
+    listed fit that lacks something, one only just added, or one a check had left out. --check and --prepare may be
+    given more than once.
 screen.py next <folder> [--journal <file>]
     takes the answers and goes on to the next step.
 
@@ -75,7 +76,7 @@ class Run:
         ids      the postings of the search file
         check    the employers to check in full, as asked; checked: every employer checked in this run; unchecked: those
                  whose check failed
-        prepare  the listed fits the person wants all the same"""
+        prepare  the jobs the person asked for"""
 
     def __init__(self, env, folder, state):
         self.env, self.folder, self.state, self.rec = env, os.path.abspath(folder), state, None
@@ -214,14 +215,31 @@ def start(env, a):
         sys.exit(f"a screening is in {folder} already: screen.py next {folder}, or name another folder")
     if not (a.search or a.check or a.prepare):
         sys.exit("start takes --search <file>, --check <employer> or --prepare <id>")
-    unknown = [i for i in a.prepare if ((store.read(env).jobs.get(i) or {}).get("prep") or {}).get("review") != "due"]
-    if unknown:
-        sys.exit(f"no fit that waits to be prepared: {', '.join(unknown)}")
     state = {"stage": 0, "tasks": None, "ids": [], "check": a.check, "checked": [],
              "unchecked": [], "prepare": a.prepare}  # fmt: skip
     if a.search:
         state.update(found(env, a.search))
+    state["ids"] += [i for i in asked_for(env, a.prepare) if i not in state["ids"]]
     return advance(Run(env, folder, state))
+
+
+def asked_for(env, ids):
+    """The jobs the person asked for that need a fit check first, back to found: one only added, or one left out."""
+    out = []
+    with store.edit(env) as rec:
+        for job_id in dict.fromkeys(ids):
+            job = rec.find(job_id)
+            prep = job.get("prep") or {}
+            if job["status"] == "pending" and prep.get("review") == "due":
+                continue  # a listed fit: only its preparation is due
+            if job["status"] == model.SENT or job["status"] == "pending" and prep.get("review") == "done":
+                sys.exit(f"{job_id} is {'sent' if job['status'] == model.SENT else 'prepared'} already")
+            job.pop("prep", None)
+            job.pop("grade", None)
+            job["asked_for"] = True
+            jobs.change(rec, job_id, "found", "the person asked for it", mark={"prep": prep} if prep else None)
+            out.append(job_id)
+    return out
 
 
 def found(env, file):

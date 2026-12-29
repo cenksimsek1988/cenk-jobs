@@ -34,7 +34,7 @@ OWN_LEVELS = ("direct", "indirect", "none")  # none: no tie by the person's own 
 ACTS = {"direct": ("exclude", "discuss", "allow"), "indirect": ("exclude", "discuss", "warn", "allow")}
 DECISIONS = ("exclude", "allow")
 FOUND = ("status", "level", "fact", "source_url")  # what makes a finding another one
-OWN = ("own_level", "own_why", "own_checked", "own_rules")
+OWN = ("own_level", "own_excluded", "own_why", "own_checked", "own_rules")
 ALIKE = 0.85  # two names this alike may be one employer: asked, never assumed
 
 
@@ -99,7 +99,7 @@ class Exclusion(typing.NamedTuple):
     by_person: list  # the person's own decisions
     by_rule: bool  # a finding their rules exclude
     when_screened: list  # the decisions of a screen, which named no finding
-    labels: list  # the categories in words. Example: "Defence industry (indirect)"
+    labels: list  # {label, level} of the categories. level: "" for a direct tie, or one that no finding shows
     findings: list  # {fact, source, checked} of those categories
 
 
@@ -210,7 +210,7 @@ class Book:
                 continue
             level = level_of(check)
             findings.append({"category": category, "label": setting.get("label", category), "level": level,
-                             "act": _act(setting, level), "fact": check.get("fact", ""),
+                             "act": _act(setting, level, check.get("own_excluded")), "fact": check.get("fact", ""),
                              "source": link_in(check["source_url"])})  # fmt: skip
             if not whole and self.second_check_due(category, check):
                 due.append(category)
@@ -269,11 +269,12 @@ class Book:
         ruled = [f["category"] for f in seen["findings"] if f["act"] == "exclude"]
         flagged = [category for category, check in seen["checks"].items() if counts(check)]
         named = [d["category"] for d in by_person if d.get("category")] or ruled or flagged
-        words = {"indirect": " (indirect)", "undecided": " (level undecided)", "none": " (not a tie by your rules)"}
         labels, findings = [], []
         for category in dict.fromkeys(named):
             check = seen["checks"].get(category, {})
-            labels.append(self.label(category) + words.get(level_of(check), ""))
+            level = level_of(check)
+            level = level if level in ("indirect", "undecided", "none") else ""
+            labels.append({"label": self.label(category), "level": level})
             if check:
                 source = link_in(check.get("source_url"))
                 findings.append({"fact": check.get("fact", ""), "source": source, "checked": check["checked"]})
@@ -294,11 +295,13 @@ class Book:
             return check.get("level") != "undecided"
         return check.get("own_rules") != key
 
-    def second_check(self, name, category, level, why=""):
+    def second_check(self, name, category, level, why="", excluded=False):
+        """The person's own notes held against a finding. excluded: their words exclude it, whatever its level does."""
         check = self.checks(name).get(category) or {}
         if check.get("status") != "flagged" or level not in OWN_LEVELS:
             raise SystemExit(f"{name} has no finding in {category}, or {level!r} is none of {', '.join(OWN_LEVELS)}")
-        own = {"own_level": level, "own_why": why, "own_checked": model.today(), "own_rules": self.notes_key(category)}
+        own = {"own_level": level, "own_excluded": excluded and level != "none", "own_why": why,
+               "own_checked": model.today(), "own_rules": self.notes_key(category)}  # fmt: skip
         self.record(name, {category: {**check, **own}})
 
     # --- writing ---
@@ -417,8 +420,10 @@ def _as_kept(check):
     return {"checked": model.today(), **check}
 
 
-def _act(setting, level):
-    """What a finding of this level does by the person's rules."""
+def _act(setting, level, excluded=False):
+    """What a finding of this level does by the person's rules. excluded: their own notes exclude it."""
+    if excluded:
+        return "exclude"
     if level == "undecided":
         return "ask"
     if level == "none":

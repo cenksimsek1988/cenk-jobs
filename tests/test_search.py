@@ -459,10 +459,17 @@ def test_the_cloud_plans_each_page_once_and_only_what_is_missing(home, cli, sear
     said, rows = plan()
     base = "remoterocketship-country-italy-jobs-"
     assert [(r[1], r[3]) for r in rows] == [("greenhouse-acme", "3"), (base + "cto", "2"), (base + "tech-lead", "1,2")]
-    assert "left to the person's computer: searches 4, 5" in said
+    assert "content=true" not in rows[0][2] and "left to the person's computer: searches 4, 5" in said
     (run / "raw" / "greenhouse-acme.tsv").write_text("#fail refused", encoding="utf-8")
     (run / "raw" / (base + "cto.tsv")).write_text(f"#ok {ago(0)}", encoding="utf-8")
     assert [r[1] for r in plan()[1]] == ["greenhouse-acme", base + "tech-lead"]
+
+
+def test_a_techs_filter_is_asked_only_where_the_site_heeds_it():
+    import sources
+
+    asked = sources.pages({"source": "remoterocketship", "board": "italy", "tech": "java"}, ["java", "tech lead"])
+    assert [page.url.partition("?")[2] for page in asked] == ["techStack=java", ""]
 
 
 def test_a_board_only_the_computer_can_read_whole_is_left_to_it_for_a_week(searches, collect, stored):

@@ -2,12 +2,11 @@
 
 import json
 import pathlib
-import re
 import shutil
 import subprocess
 
 import pytest
-from conftest import PLUGIN
+from conftest import PLUGIN, read_page
 
 HERE = pathlib.Path(__file__).parent
 
@@ -23,16 +22,12 @@ def render(home, cli):
     return run
 
 
-def data_of(page):
-    return json.loads(re.search(r'<script type="application/json"[^>]*>(.*?)</script>', page, re.S).group(1))
-
-
 def test_the_same_records_give_the_same_page(render):
     assert render("a") == render("b")
 
 
 def test_the_page_holds_each_application_once(render):
-    ids = [row["id"] for row in data_of(render())["applications"]]
+    ids = [row["id"] for row in read_page(render())["applications"]]
     assert sorted(ids) == ["J1", "J2", "J3", "J6", "J7", "J90"]  # not one that ended unsent, nor an excluded employer's
 
 
@@ -44,8 +39,8 @@ def test_an_event_of_the_calendar_is_a_row_with_its_job_and_its_call(home, cli):
     # the answer as the calendar tool gives it, with an empty list before the events
     (home / "events.json").write_text(json.dumps({"defaultReminders": [], "items": [mine, other]}), encoding="utf-8")
     cli("dashboard.py", "render", home / "out", "--calendar", home / "events.json", *NOW)
-    (row,) = data_of((home / "out" / "dashboard" / "index.html").read_text(encoding="utf-8"))["events"]
-    assert (row["title"], row["job"], row["where"]) == ("Call", "J2", "Video call")
+    (row,) = read_page((home / "out" / "dashboard" / "index.html").read_text(encoding="utf-8"))["events"]
+    assert (row["title"], row["job"], row["where"], row["call"]) == ("Call", "J2", "", True)
     assert row["link"] == "https://meet.example.com/1"
 
 
@@ -53,7 +48,7 @@ def test_a_sign_in_is_work_only_when_something_waits_for_it(render, cli):
     for site in ("Greenhouse", "Lever"):
         cli("logins.py", "set", site, "expired")
     cli("track.py", "wait", "J1", "account-needed", "make an account", "login=Lever")
-    keys = [row["key"] for row in data_of(render())["actions"]]
+    keys = [row["key"] for row in read_page(render())["actions"]]
     assert "login:site:lever" in keys and "login:site:greenhouse" not in keys
 
 
@@ -94,7 +89,22 @@ def test_a_change_says_that_the_pages_are_behind(cli):
 @pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
 @pytest.mark.parametrize(
     "case",
-    ["problems", "filters", "needs", "due", "active", "overview", "applications", "more", "look", "answers", "nobody"],
+    [
+        "problems",
+        "filters",
+        "needs",
+        "due",
+        "active",
+        "overview",
+        "applications",
+        "more",
+        "look",
+        "answers",
+        "nobody",
+        "turkish",
+        "words",
+        "unreadable",
+    ],
 )
 def test_the_pages_show_and_do_the_right_things(case):
     done = subprocess.run(

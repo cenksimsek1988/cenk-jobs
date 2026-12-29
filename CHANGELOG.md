@@ -6,6 +6,49 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.135.0] - 2026-12-29
+
+What the first full run of 0.132.0 showed.
+
+### Added
+- `screen.py start --prepare <id>` takes any job of the records the person asks for: one only just added, or one a check
+  had left out. Only a hard gap or an excluded employer still ends it (`asked_for` in its record).
+- `employer.py own ... excluded=yes`, and the same answer from the second check: the person's own notes on a category can
+  exclude an employer whose level alone would only be discussed.
+
+### Changed
+- A posted pay in another currency is compared with the pay rule at a rough rate: far under it (25%) ends the job. TRY is
+  not compared. Where a place has no figure of its own, the lowest one of the pay table counts.
+- Without network the Greenhouse boards are read without their ads' texts: 34 of 41 had come back cut.
+- Remote Rocketship's technology filter is asked only on the page of that title, the one place the site heeds it: the
+  same pages were read twice.
+
+### Fixed
+- An ad whose text breaks off before its requirements is read again in the next run, not graded on what is there.
+- A form that asks for "your rate" with no period gets an hour's; a figure whose form names neither currency nor period
+  is written with both.
+
+## [0.134.0] - 2026-12-29
+
+The pages in another language. No record changes. Both pages count as changed once after this update, because their
+HTML did: the next refresh publishes them again.
+
+### Added
+- `PAGE_LANGUAGE`: the dashboard, the Questions page and the cheat sheet in English (`en`, the default) or Turkish
+  (`tr`). The records' own texts (questions, to-dos, notes, facts) stay in English on them.
+- `templates/texts/en.json` and `tr.json` hold every text of the pages. A further language is one more file.
+
+### Changed
+- The scripts give the pages codes and values (`rejected`, a day), and the page finds the words.
+- Days, percents, plurals and "in 11 days" are written by the browser for the page's language. In English that changes
+  "Sep" to "Sept", "22–28 Dec" to "22 – 28 Dec" (with both years over New Year), and "Fri 8 Jan 2027" to
+  "Fri, 8 Jan 2027". Days inside a sentence read "Mon 9 Nov" in place of 2026-11-09: a status, the last run, the end of
+  a sign-in's posting, an earlier answer, the cheat sheet's top line.
+- The Questions page writes its times the same way whatever language the browser is in.
+
+### Fixed
+- A sign-in's posting on the Questions page says "ends today" by the reader's day, not by the day the page was made.
+
 ## [0.133.0] - 2026-12-29
 
 ### Changed

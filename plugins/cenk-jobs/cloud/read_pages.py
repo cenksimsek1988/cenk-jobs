@@ -55,7 +55,8 @@ def plan(env, folder):
             computer.append(str(row["id"]))
             continue
         for page in sources.pages(row, searches.terms_of(rec, row)):
-            found.setdefault(page.key, (page.url, []))[1].append(str(row["id"]))
+            url = page.url.replace("?content=true", "")  # with every ad's text a board is too long for this reader
+            found.setdefault(page.key, (url, []))[1].append(str(row["id"]))
     left = {k: v for k, v in sorted(found.items()) if not is_read(folder, k)}
     os.makedirs(os.path.join(folder, "raw"), exist_ok=True)
     lines = (f"{n}\t{key}\t{url}\t{','.join(ids)}\n" for n, (key, (url, ids)) in enumerate(left.items(), 1))

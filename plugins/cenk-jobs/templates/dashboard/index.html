@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{LANGUAGE}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>cenk-jobs · Job applications</title>
+<title>{{title}}</title>
 <style>
 /* The colours, light and dark: the device's setting, or the viewer's own choice (data-theme). A tone has three: its
    solid (bars, signs; --color-on is the text on it), its tint (a card, a pill) and its ink (text on the tint): pos
@@ -266,20 +266,20 @@ details[open] > summary::after { transform: rotate(-135deg); }
 <body>
 <div class="ja">
   <header id="ja-top">
-    <h1>Job applications</h1>
+    <h1>{{heading}}</h1>
     <p class="ja-quiet" data-draw="h-when">—</p>
   </header>
 
   <div class="ja-bar">
-    <div class="ja-tabs" role="tablist" aria-label="Parts of the page">
+    <div class="ja-tabs" role="tablist" aria-label="{{tabs}}">
       <button type="button" class="ja-tab" role="tab" id="tab-overview" aria-controls="overview"
-        aria-selected="true">Overview</button>
+        aria-selected="true">{{tab.overview}}</button>
       <button type="button" class="ja-tab" role="tab" id="tab-for-you" aria-controls="for-you" aria-selected="false"
-        tabindex="-1">For you <span class="ja-badge ja-n" data-draw="n-you"></span></button>
+        tabindex="-1">{{tab.for-you}} <span class="ja-badge ja-n" data-draw="n-you"></span></button>
       <button type="button" class="ja-tab" role="tab" id="tab-applications" aria-controls="applications"
-        aria-selected="false" tabindex="-1">Applications</button>
+        aria-selected="false" tabindex="-1">{{tab.applications}}</button>
       <button type="button" class="ja-tab" role="tab" id="tab-more" aria-controls="more" aria-selected="false"
-        tabindex="-1">More</button>
+        tabindex="-1">{{tab.more}}</button>
     </div>
   </div>
 
@@ -297,10 +297,10 @@ details[open] > summary::after { transform: rotate(-135deg); }
   </section>
 
   <section class="ja-panel" id="applications" role="tabpanel" aria-labelledby="tab-applications" hidden>
-    <input type="search" class="ja-search" id="app-search" placeholder="Search company, role or city"
-      aria-label="Search applications" autocomplete="off">
+    <input type="search" class="ja-search" id="app-search" placeholder="{{app.search}}"
+      aria-label="{{app.search-label}}" autocomplete="off">
     <div class="ja-stack" data-draw="app-only"></div>
-    <div class="ja-strip" role="group" aria-label="Applications by status" data-draw="app-filters"></div>
+    <div class="ja-strip" role="group" aria-label="{{app.filters}}" data-draw="app-filters"></div>
     <p class="ja-quiet" role="status" data-draw="app-count"></p>
     <ul class="ja-rows" data-draw="app-rows"></ul>
     <div data-draw="app-more"></div>
@@ -314,9 +314,9 @@ details[open] > summary::after { transform: rotate(-135deg); }
     <details class="ja-card ja-fold" id="excluded">
       <summary data-draw="s-excluded"></summary>
       <div class="ja-open">
-        <p class="ja-quiet">By your decision or your rules. To change one, tell Claude.</p>
-        <input type="search" class="ja-search" id="excl-search" placeholder="Search employer or reason"
-          aria-label="Search excluded employers" autocomplete="off">
+        <p class="ja-quiet">{{excluded.about}}</p>
+        <input type="search" class="ja-search" id="excl-search" placeholder="{{excluded.search}}"
+          aria-label="{{excluded.search-label}}" autocomplete="off">
         <p class="ja-quiet" role="status" data-draw="excl-count"></p>
         <ul class="ja-list" data-draw="excl-rows"></ul>
       </div>
@@ -336,8 +336,10 @@ details[open] > summary::after { transform: rotate(-135deg); }
   </section>
 </div>
 
+<script type="application/json" id="ja-texts">{{TEXTS}}</script>
 <script type="application/json" id="ja-data">{{DATA}}</script>
 <script>
+{{TEXT_TOOLS}}
 // dashboard_data.py works out DATA. Here is what depends on the reader's own day and clock, and the drawing.
 const DATA = JSON.parse(document.getElementById('ja-data').textContent);
 const byId = (id) => document.getElementById(id);
@@ -390,9 +392,8 @@ const sign = (name) => {
 const dot = (part) => el('span', 'ja-dot t-' + part.tone, sign(part.sign));
 const pill = (word, tone, name) => el('span', 'ja-pill t-' + tone, sign(name), word);
 
-// --- words ---
+// --- comparing texts, and days ---
 
-const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 // A text as the search boxes compare it: any case, accents aside, the Turkish i's one letter.
 const FOLDED = {'\u0131': 'i', '\u00f8': 'o', '\u0142': 'l', '\u0111': 'd', '\u00f0': 'd', '\u00fe': 'th',
                 '\u00e6': 'a', '\u00df': 'ss'};
@@ -400,44 +401,19 @@ const plain = (s) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
   .replace(/[\u0131\u00f8\u0142\u0111\u00f0\u00fe\u00e6\u00df]/g, (c) => FOLDED[c]);
 const matches = (q, ...texts) => plain(texts.join(' ')).includes(plain(q.trim()));
 
-// Days are "2026-01-08" texts, by the reader's own day: a page opened on Monday says what is late on Monday.
-const pad = (n) => String(n).padStart(2, '0');
-const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const today = () => ymd(new Date());
-const DAY_MS = 864e5;
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const atMidnight = (day) => Date.parse(day + 'T00:00:00Z');
-const daysTo = (day) => Math.round((atMidnight(day) - atMidnight(today())) / DAY_MS);
 const addDays = (day, n) => new Date(atMidnight(day) + n * DAY_MS).toISOString().slice(0, 10);
-// "Fri 8 Jan", with its year once it is over half a year away.
-const sayDay = (day) => {
-  if (!day) return '';
-  const d = new Date(atMidnight(day));
-  const year = Math.abs(daysTo(day)) > 182 ? ' ' + d.getUTCFullYear() : '';
-  return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${year}`;
-};
-// "today", "in 11 days", "3 weeks ago".
-const sayAway = (day) => {
-  const n = daysTo(day);
-  if (Math.abs(n) < 2) return ['yesterday', 'today', 'tomorrow'][n + 1];
-  const far = Math.abs(n) < 14 ? `${Math.abs(n)} days` : `${Math.round(Math.abs(n) / 7)} weeks`;
-  return n > 0 ? 'in ' + far : far + ' ago';
-};
-// A record's time ("2026-01-08 14:25"): the hour alone when it is today's.
-const sayStamp = (time) => {
-  const [day, hour] = time.split(' ');
-  return day === today() ? hour : `${sayDay(day)} ${hour}`;
-};
-const dayMonth = (day) => [Number(day.slice(8)), MONTHS[Number(day.slice(5, 7)) - 1]];
-const byText = (key) => (x, y) => key(x).localeCompare(key(y));
+const MONTH = formatOf({month: 'short', timeZone: 'UTC'});
+const dayMonth = (day) => [Number(day.slice(8)), MONTH.format(atMidnight(day))];
+const byText = (key) => (x, y) => compare(key(x), key(y));
 
 // --- the data for today ---
 
 const APPS = new Map(DATA.applications.map((a) => [a.id, a]));
 const LOGINS = new Map(DATA.logins.map((l) => [l.id, l]));
 const appName = (a) => a.company + ' – ' + a.role;
+// The first names of a list, and how many more there are.
+const andMore = (names, most, n = names.length) => (n > most
+  ? t('and-more', {list: names.slice(0, most).join('; '), n: n - most}) : names.join('; '));
 
 // The calendar's events that are not over, soonest first, by the reader's clock; none of a job that ended.
 const EVENTS = DATA.events.filter((e) => !(APPS.get(e.job) || {}).ended).map((e) => {
@@ -446,7 +422,7 @@ const EVENTS = DATA.events.filter((e) => !(APPS.get(e.job) || {}).ended).map((e)
   const end = e.end && !allDay ? new Date(e.end) : null;
   // An all-day event's end is the day after it.
   const over = e.end && (allDay ? e.end <= today() : end <= new Date());
-  return {id: e.id, job: e.job, title: e.title, where: e.where, link: e.link, over,
+  return {id: e.id, job: e.job, title: e.title, where: e.where, call: e.call, link: e.link, over,
           day: allDay ? e.start : ymd(start), time: allDay ? '' : hm(start) + (end ? '–' + hm(end) : '')};
 }).filter((e) => !e.over).sort(byText((e) => e.day + e.time));
 
@@ -464,10 +440,8 @@ const kindToday = ({kind, due, ends}) => {
 const TO_DO = DATA.actions.map((x) => {
   const [app, login] = [APPS.get(x.app), LOGINS.get(x.login)];
   const several = (x.apps || []).map((id) => appName(APPS.get(id)));
-  const more = several.length > 6 ? ` and ${several.length - 6} more` : '';
-  const whose = several.length ? several.slice(0, 6).join('; ') + more
-    : app ? appName(app) : login ? login.name : '';
-  return {...x, kind: kindToday(x), link: x.link || (login ? login.link : ''), for: whose};
+  const whose = several.length ? andMore(several, 6) : app ? appName(app) : login ? login.name : '';
+  return {...x, text: say(x.text), kind: kindToday(x), link: x.link || (login ? login.link : ''), for: whose};
 });
 // Urgent first, then a sign-in whose posting ends, then the rest; each group in the order it came.
 const urgency = (r) => (r.kind === 'urgent' || r.ends && r.kind !== 'late' ? 0 : 1);
@@ -485,12 +459,12 @@ const STEPS = DATA.steps.map((s) => {
   const ahead = ['upcoming', 'proposed'].includes(s.state);
   const st = ahead && last && last < today() ? 'past' : s.state;
   const time = (s.time || '').replace('-', '–');
-  const held = s.done && s.done !== s.date ? ' ' + sayDay(s.done) : '';
-  const due = s.due && s.due !== s.date ? 'due ' + sayDay(s.due) : '';
-  return {...s, ids, st, time, when: something([sayDay(s.date) + (time ? ' ' + time : ''), due]).join(', '),
+  const due = s.due && s.due !== s.date ? t('due', {day: sayDay(s.due)}) : '';
+  return {...s, step: say(s.step), ids, st, time,
+    when: something([sayDay(s.date) + (time ? ' ' + time : ''), due]).join(', '),
     company: (app.company || '') + (others.length ? ': ' + something([app.role, ...others]).join('; ') : ''),
-    state: st === 'done' ? 'Done' + held : st === 'proposed' && !last ? 'Proposed, no date yet'
-      : st[0].toUpperCase() + st.slice(1),
+    state: st === 'done' && s.done && s.done !== s.date ? t('step.done-on', {day: sayDay(s.done)})
+      : st === 'proposed' && !last ? t('step.no-date') : nameOf('state', st),
     awaits: s.awaits || '', since: s.since || '',
     rank: st === 'past' || !ahead && st !== 'waiting' && !(st === 'done' && s.awaits) ? 2 : ahead ? 0 : 1};
 });
@@ -498,13 +472,13 @@ const STEPS = DATA.steps.map((s) => {
 const inOrder = (steps) => steps.slice().sort((x, y) => (x.date || x.due || '9').localeCompare(y.date || y.due || '9')
   || x.key.localeCompare(y.key, 'en', {numeric: true}));
 
-// The processes that move, the next step first. moving: every one in Moving forward, and any other running application
-// with a step or an event ahead; an event of no job is a row of its own. held: Waiting after a step. A shared process
+// The processes that move, the next step first. moving: every approved one, and any other running application
+// with a step or an event ahead; an event of no job is a row of its own. held: nothing ahead of it. A shared process
 // is one row with every role.
 const aheadOf = (s) => {
   const day = s.date >= today() ? s.date : s.due || s.date;
   return {step: s.step, day, time: day === s.date ? s.time : '', due: day === s.due && day !== s.date,
-          proposed: s.st === 'proposed', where: '', link: ''};
+          proposed: s.st === 'proposed', where: '', call: false, link: ''};
 };
 const nextKey = (n) => (n.day || '9') + (n.time || '');
 const PROCESSES = (() => {
@@ -521,12 +495,13 @@ const PROCESSES = (() => {
     EVENTS.filter((e) => ids.includes(e.job)).forEach((e) => {
       shown.add(e.id);
       const step = next.find((x) => x.day === e.day && !x.event);
-      if (step) Object.assign(step, {event: true, time: e.time || step.time, where: e.where, link: e.link});
+      if (step) Object.assign(step, {event: true, time: e.time || step.time, where: e.where, call: e.call,
+                                     link: e.link});
       else next.push({...e, step: e.title, event: true});
     });
     const inStage = (stage) => apps.some((a) => a.stage === stage);
-    const goes = inStage('Moving forward') || next.length;
-    if (!goes && !inStage('Waiting after a step')) return;
+    const goes = inStage('approved') || next.length;
+    if (!goes && !inStage('held')) return;
     ids.forEach((id) => seen.add(id));
     (goes ? moving : held).push({ids, company: app.company, next: next.sort(byText(nextKey)), steps: inOrder(steps)});
   });
@@ -537,34 +512,34 @@ const PROCESSES = (() => {
 
 // --- the statuses ---
 
-// Each status with its word, its tone and its sign, in the filters' order.
-const STAGES = {'Moving forward': ['Moving forward', 'go', 'arrow'],
-                'Waiting after a step': ['Waiting after a step', 'pos', 'check'],
-                'Waiting for reply': ['Waiting for a reply', 'wait', 'clock'],
-                'No answer': ['No answer', 'wait', 'dots'], 'Not sent': ['Not sent', 'warn', 'pen'],
-                Rejected: ['Rejected', 'neg', 'cross'], Closed: ['Closed', 'neg', 'bar'],
-                Declined: ['Declined', 'off', 'bar']};
-const OPEN = ['Moving forward', 'Waiting after a step', 'Waiting for reply', 'No answer'];
+// Each status with its tone and its sign, in the filters' order.
+const STAGES = {approved: ['go', 'arrow'], held: ['pos', 'check'], pending: ['wait', 'clock'],
+                'no-answer': ['wait', 'dots'], 'not-sent': ['warn', 'pen'], rejected: ['neg', 'cross'],
+                closed: ['neg', 'bar'], declined: ['off', 'bar']};
+const OPEN = ['approved', 'held', 'pending', 'no-answer'];
 // What became of a sent application, one result each, so the parts add up to the whole. Awaiting stands between
 // positive and negative: green beside red is the pair a colour-blind reader cannot tell apart.
 const RESULTS = [
-  {key: 'positive', word: 'Positive', tone: 'pos', sign: 'check', stages: ['Moving forward', 'Waiting after a step']},
-  {key: 'awaiting', word: 'Awaiting answer', tone: 'wait', sign: 'clock',
-   stages: ['Waiting for reply', 'No answer']},
-  {key: 'negative', word: 'Negative', tone: 'neg', sign: 'cross', stages: ['Rejected', 'Closed']},
-  {key: 'withdrawn', word: 'Withdrawn by you', tone: 'off', sign: 'bar', stages: ['Declined']}];
+  {key: 'positive', tone: 'pos', sign: 'check', stages: ['approved', 'held']},
+  {key: 'awaiting', tone: 'wait', sign: 'clock', stages: ['pending', 'no-answer']},
+  {key: 'negative', tone: 'neg', sign: 'cross', stages: ['rejected', 'closed']},
+  {key: 'withdrawn', tone: 'off', sign: 'bar', stages: ['declined']}]
+  .map((x) => ({...x, word: t('result.' + x.key)}));
 
 // Percents as texts that add up to 100: rounded down, then the points left go to the parts under one, which read "<1%",
 // and to the largest rests. A part beside such a one never reads "100%".
+const PERCENT = new Intl.NumberFormat(LOCALE, {style: 'percent'});
 const shares = (ns) => {
   const all = ns.reduce((s, n) => s + n, 0);
-  if (!all) return ns.map(() => '0%');
+  const percent = (n) => PERCENT.format(n / 100);
+  if (!all) return ns.map(() => percent(0));
   const pcs = ns.map((n) => Math.floor(n * 100 / all));
   const small = (i) => ns[i] > 0 && ns[i] * 100 < all;
   const rest = (i) => (small(i) ? all : 0) + (ns[i] * 100) % all;
   const left = 100 - pcs.reduce((s, p) => s + p, 0);
   ns.map((n, i) => i).sort((i, j) => rest(j) - rest(i)).slice(0, left).forEach((i) => { pcs[i] += 1; });
-  return pcs.map((p, i) => (small(i) ? '<1%' : p === 100 && ns[i] < all ? '>99%' : p + '%'));
+  return pcs.map((p, i) => (small(i) ? '<' + percent(1) : p === 100 && ns[i] < all ? '>' + percent(99)
+    : percent(p)));
 };
 // The results of these applications, each with its rows and its percent; "Withdrawn" only when there is any.
 const resultsOf = (rows) => {
@@ -624,23 +599,21 @@ TABS.forEach((t, i) => {
 });
 
 const META = DATA.meta;
-draw('h-when', () => [`Updated ${sayStamp(META.generated)} · `
-  + (META.mail ? 'mail checked ' + sayStamp(META.mail) : 'mail not checked yet')
-  + (META.unfinished ? ' · the last run did not finish' : '')]);
+draw('h-when', () => [something([t('updated', {when: sayStamp(META.generated)}),
+  META.mail ? t('mail.checked', {when: sayStamp(META.mail)}) : t('mail.unchecked'),
+  META.unfinished ? t('run-unfinished') : '']).join(' · ')]);
 
 // --- Overview ---
 
-const SENT = DATA.applications.filter((a) => a.stage !== 'Not sent');
+const SENT = DATA.applications.filter((a) => a.stage !== 'not-sent');
 // Seven days up to a day: {from, to, rows}.
 const weekTo = (to) => {
   const from = addDays(to, -6);
   return {from, to, rows: SENT.filter((r) => r.applied >= from && r.applied <= to)};
 };
 // "22–28 Dec", "29 Dec – 4 Jan".
-const span = ({from, to}) => {
-  const [[a, m], [b, n]] = [dayMonth(from), dayMonth(to)];
-  return m === n ? `${a}–${b} ${n}` : `${a} ${m} – ${b} ${n}`;
-};
+const SPAN = formatOf({day: 'numeric', month: 'short', timeZone: 'UTC'});
+const span = ({from, to}) => SPAN.formatRange(atMidnight(from), atMidnight(to));
 const openApps = (stage, only) => {
   Object.assign(STATE, {stage, only, q: '', shown: PAGE});
   byId('app-search').value = '';
@@ -657,64 +630,66 @@ const splitBar = (parts, where) => {
   const all = some.reduce((s, p) => s + p.rows.length, 0);
   if (!all) return el('div', 'ja-split', el('span', 'none-wrap', el('i', 'none')));
   return el('div', 'ja-split', ...some.map((p) => {
-    const b = button('t-' + p.tone, () => openRows(`${p.word}, ${where}`, p.rows),
+    const b = button('t-' + p.tone, () => openRows(t('list', {what: p.word, when: where}), p.rows),
       el('i', '', p.rows.length / all >= 0.18 ? p.pc : ''));
     b.style.flexGrow = String(p.rows.length);
-    b.title = `${p.word}: ${p.rows.length} (${p.pc})`;
+    b.title = t('part', {word: p.word, n: p.rows.length, percent: p.pc});
     b.setAttribute('aria-label', b.title);
     return b;
   }));
 };
 const legend = (parts, where) => el('div', 'ja-legend', ...parts.map((p) => {
   const kids = [dot(p), el('span', '', p.word), el('b', '', String(p.rows.length)), el('span', 'pc', p.pc)];
-  return p.rows.length ? button('ja-go', () => openRows(`${p.word}, ${where}`, p.rows), ...kids)
+  return p.rows.length ? button('ja-go', () => openRows(t('list', {what: p.word, when: where}), p.rows), ...kids)
     : el('div', '', ...kids);
 }));
 const bigNumber = (rows, words, where) => {
   const kids = [el('b', '', String(rows.length)), el('span', '', words)];
-  return rows.length ? button('ja-big ja-go', () => openRows('Sent, ' + where, rows), ...kids)
+  const list = t('list', {what: t('list.sent'), when: where});
+  return rows.length ? button('ja-big ja-go', () => openRows(list, rows), ...kids)
     : el('div', 'ja-big', ...kids);
 };
 const card = (title, said) => el('div', 'ja-head', el('h2', '', title), said);
 
 draw('o-week', () => {
-  const [week, where] = [weekTo(today()), 'last 7 days'];
+  const [week, where] = [weekTo(today()), t('week.when')];
   const parts = resultsOf(week.rows);
   const last = SENT.map((r) => r.applied).sort().pop();
-  return [card('Last 7 days', el('span', 'ja-quiet', span(week))),
-    bigNumber(week.rows, week.rows.length === 1 ? 'application sent' : 'applications sent', where),
+  return [card(t('week.title'), el('span', 'ja-quiet', span(week))),
+    bigNumber(week.rows, t('week.sent', {n: week.rows.length}), where),
     splitBar(parts, where),
     week.rows.length ? legend(parts, where)
-      : el('p', 'ja-quiet', last ? `The last one was sent ${sayAway(last)}, ${sayDay(last)}.` : 'None sent yet.')];
+      : el('p', 'ja-quiet', last ? t('week.last', {away: sayAway(last), day: sayDay(last)}) : t('week.none'))];
 });
 
 draw('o-now', () => {
   const inStages = (...stages) => DATA.applications.filter((r) => stages.includes(r.stage));
-  const [silent, awaited] = [inStages('No answer').length, inStages('Waiting for reply', 'Waiting after a step')];
+  const [silent, awaited] = [inStages('no-answer').length, inStages('pending', 'held')];
   const number = (tone, n, what, more, onClick) => button('t-' + tone, onClick, el('b', '', String(n)),
     el('span', 'what', what), more ? el('span', 'more', more) : '');
   return [
-    number('go', inStages('Moving forward').length, 'In progress', '', () => openApps('Moving forward', null)),
-    number('wait', awaited.length, 'Awaiting reply', silent ? `+ ${silent} silent over 2 weeks` : '',
-      () => openRows('Awaiting reply', awaited)),
-    number('ask', QUESTIONS.length, QUESTIONS.length === 1 ? 'Question for you' : 'Questions for you',
-      TASKS.length ? '+ ' + plural(TASKS.length, 'task') : '', () => showTab('for-you', true))];
+    number('go', inStages('approved').length, t('now.moving'), '', () => openApps('approved', null)),
+    number('wait', awaited.length, t('now.awaited'), silent ? t('now.silent', {n: silent}) : '',
+      () => openRows(t('now.awaited'), awaited)),
+    number('ask', QUESTIONS.length, t('now.questions', {n: QUESTIONS.length}),
+      TASKS.length ? t('now.tasks', {n: TASKS.length}) : '', () => showTab('for-you', true))];
 });
 
 // One thing ahead: its day as a leaf (the first one in full colour), whose it is, what, when, and its links.
 const nextRow = (process, n, first) => {
-  const [d, m] = n.day ? dayMonth(n.day) : ['No', 'day yet'];
-  const when = n.day ? something([(n.proposed ? 'Proposed for ' : n.due ? 'Due ' : '') + sayDay(n.day), n.time])
-    .join(' · ') : 'Proposed';
+  const [d, m] = atMidnight(n.day) ? dayMonth(n.day) : [t('next.no-day-big'), t('next.no-day-small')];
+  const day = sayDay(n.day);
+  const when = !n.day ? t('next.proposed')
+    : n.proposed ? t('next.proposed-for', {day}) : n.due ? t('next.due', {day}) : day;
   const {company, ids} = process;
   const open = () => openRows(company, ids.map((id) => APPS.get(id)));
   return el('div', 'ja-next t-go',
     el('div', 'ja-leaf' + (first ? '' : ' ja-soft-leaf'), el('b', '', String(d)), ' ' + m),
     el('div', '', el('div', 'who', company || n.step), company ? el('div', '', n.step) : '',
-      el('div', 'ja-quiet', when + (n.where ? ' · ' + n.where : '')),
+      el('div', 'ja-quiet', something([when, n.day && n.time, n.where || (n.call ? t('next.call') : '')]).join(' · ')),
       el('div', 'ja-acts',
-        webLink(n.link) ? anchor(n.link, 'ja-btn', n.where === 'Video call' ? 'Join the call' : 'Open the event') : '',
-        ids.length ? button('ja-btn', open, 'See the process') : '')));
+        webLink(n.link) ? anchor(n.link, 'ja-btn', t(n.call ? 'next.join' : 'next.event')) : '',
+        ids.length ? button('ja-btn', open, t('next.process')) : '')));
 };
 draw('o-next', () => {
   const rows = PROCESSES.moving.flatMap((process) => process.next.map((n) => ({process, n})))
@@ -723,11 +698,11 @@ draw('o-next', () => {
   // A step whose day passed and that nobody marked: only the person knows how it went.
   const unmarked = PROCESSES.moving.filter((r) => !r.next.length)
     .map((r) => ({company: r.company, step: r.steps.filter((s) => s.st === 'past').pop()})).filter((r) => r.step);
-  return [card('Next up', day ? pill(sayAway(day), 'go', 'clock') : ''),
+  return [card(t('next.title'), day ? pill(sayAway(day), 'go', 'clock') : ''),
     rows.length ? el('div', 'ja-nexts', ...rows.map(({process, n}, i) => nextRow(process, n, i === 0 && day)))
-      : el('p', 'ja-quiet', 'No step or event ahead.'),
+      : el('p', 'ja-quiet', t('next.none')),
     ...unmarked.map(({company, step}) => el('p', '', el('b', '', company), ` · ${step.step}, ${step.when}. `,
-      el('span', 'ja-quiet', 'Not marked yet: tell Claude how it went.')))];
+      el('span', 'ja-quiet', t('next.unmarked'))))];
 });
 
 // The 8 weeks end today, so the last one is the card "Last 7 days". A first tap on a column shows its numbers under the
@@ -735,7 +710,8 @@ draw('o-next', () => {
 draw('o-weeks', () => {
   const weeks = [7, 6, 5, 4, 3, 2, 1, 0].map((n) => weekTo(addDays(today(), -7 * n)));
   const most = Math.max(1, ...weeks.map((w) => w.rows.length));
-  const open = (w) => openRows('Sent ' + span(w), w.rows);
+  const open = (w) => openRows(t('list.sent-in', {when: span(w)}), w.rows);
+  const counted = (p) => t('weeks.' + p.key, {n: p.rows.length});
   const box = el('div', 'ja-week');
   box.setAttribute('role', 'status');
   const cols = weeks.map((w, i) => {
@@ -751,8 +727,8 @@ draw('o-weeks', () => {
     const col = button('ja-col', () => { if (STATE.week !== i) showWeek(i); else if (w.rows.length) open(w); },
       el('span', 'plot', el('span', 'n ja-n', String(w.rows.length)), ...bars),
       el('span', 'day ja-n', String(d), newMonth ? el('span', 'mon', ' ' + m) : ''));
-    col.setAttribute('aria-label', `${span(w)}: ${w.rows.length} sent`
-      + parts.map((p) => `, ${p.rows.length} ${p.word.toLowerCase()}`).join(''));
+    col.setAttribute('aria-label', t('weeks.column', {week: span(w),
+      counts: [t('weeks.sent', {n: w.rows.length}), ...parts.map(counted)].join(', ')}));
     col.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') showWeek(i); });
     return col;
   });
@@ -761,23 +737,22 @@ draw('o-weeks', () => {
     STATE.week = at;
     cols.forEach((c, i) => c.setAttribute('aria-pressed', String(i === at)));
     box.replaceChildren(...something([
-      el('div', 'ja-head', el('b', '', span(w)), el('span', 'ja-quiet', `${w.rows.length} sent`)),
-      el('div', 'ja-keys', ...resultsOf(w.rows).map((p) => el('span', '', dot(p), `${p.rows.length} ${p.key}`))),
+      el('div', 'ja-head', el('b', '', span(w)), el('span', 'ja-quiet', t('weeks.sent', {n: w.rows.length}))),
+      el('div', 'ja-keys', ...resultsOf(w.rows).map((p) => el('span', '', dot(p), counted(p)))),
       w.rows.length ? button('ja-btn wide', () => open(w),
-        `Open ${w.rows.length === 1 ? 'it' : 'these ' + w.rows.length}`) : '']));
+        t('weeks.open', {n: w.rows.length})) : '']));
   };
   showWeek(STATE.week);
-  return [card('Applications per week', el('span', 'ja-quiet', 'last 8 weeks')), el('div', 'ja-cols', ...cols), box];
+  return [card(t('weeks.title'), el('span', 'ja-quiet', t('weeks.when'))), el('div', 'ja-cols', ...cols), box];
 });
 
 draw('o-all', () => {
-  const [parts, where] = [resultsOf(SENT), 'all time'];
+  const [parts, where] = [resultsOf(SENT), t('all.when')];
   const answered = parts.filter((p) => ['positive', 'negative'].includes(p.key)).reduce((n, p) => n + p.rows.length, 0);
-  const head = [el('h2', '', 'All applications'), bigNumber(SENT, 'sent in all', where)];
+  const head = [el('h2', '', t('all.title')), bigNumber(SENT, t('all.sent'), where)];
   return SENT.length ? [...head, splitBar(parts, where), legend(parts, where),
-    el('p', '', el('b', '', 'Reply rate ' + shares([answered, SENT.length - answered])[0])),
-    el('p', 'ja-quiet', `An answer came to ${answered} of the ${SENT.length} sent: positive, or negative `
-      + '(rejected, or the position closed).')] : head;
+    el('p', '', el('b', '', t('all.rate', {percent: shares([answered, SENT.length - answered])[0]}))),
+    el('p', 'ja-quiet', t('all.answered', {answered, n: SENT.length}))] : head;
 });
 
 // --- For you: what waits on the person and on nobody else ---
@@ -788,38 +763,38 @@ draw('y-questions', () => {
   if (!QUESTIONS.length && TASKS.length) return [];
   if (!QUESTIONS.length) {
     return [el('div', 'ja-card ja-empty', el('span', 'ja-ico t-pos', sign('check')),
-      el('h2', '', 'Nothing waits on you'),
-      el('p', 'ja-quiet', 'No question and no task. Claude tells you here when there is one.'),
-      ASK_PAGE ? el('div', 'ja-acts', anchor(ASK_PAGE, 'ja-btn wide', 'Open the Questions page')) : '')];
+      el('h2', '', t('you.nothing')),
+      el('p', 'ja-quiet', t('you.nothing-more')),
+      ASK_PAGE ? el('div', 'ja-acts', anchor(ASK_PAGE, 'ja-btn wide', t('you.page'))) : '')];
   }
   // One button for them all: they are answered on one page.
   return [el('div', 'ja-card tint t-ask', el('div', 'ja-asks', el('span', 'ja-dot', sign('ask')),
-    el('h2', '', plural(QUESTIONS.length, 'question') + ' for you')),
+    el('h2', '', t('you.questions', {n: QUESTIONS.length}))),
   el('ul', 'ja-list', ...QUESTIONS.map((r) => el('li', '', el('div', 'ja-ask', el('div', '', r.text),
     r.text.includes(r.for) ? '' : el('div', 'ja-quiet', r.for),
-    webLink(r.link) && r.link !== ASK_PAGE ? anchor(r.link, '', 'Open what it is about') : '')))),
-  ASK_PAGE ? anchor(ASK_PAGE, 'ja-btn main wide', 'Answer on the Questions page')
-    : el('p', 'ja-quiet', 'Tell Claude your answer in the chat.'))];
+    webLink(r.link) && r.link !== ASK_PAGE ? anchor(r.link, '', t('you.about')) : '')))),
+  ASK_PAGE ? anchor(ASK_PAGE, 'ja-btn main wide', t('you.answer'))
+    : el('p', 'ja-quiet', t('you.answer-chat')))];
 });
 // A task: its kind as a pill, what to do, for whom and by when, and the button to where it is done.
-const KINDS = {urgent: 'Urgent', late: 'Past due', task: 'Task', click: 'Click', todo: 'To do'};
 const taskCard = (r) => {
   const signIn = r.kind === 'click' && r.login;
   const hot = ['urgent', 'late'].includes(r.kind);
   const mark = hot ? ['neg', 'clock'] : signIn ? ['warn', 'key'] : ['off', 'pen'];
-  const place = ['urgent', 'todo'].includes(r.kind) ? {pc: 'at your PC', phone: 'from your phone'}[r.where] : '';
-  const due = r.due ? `${r.kind === 'late' ? 'was due' : 'due'} ${sayDay(r.due)} (${sayAway(r.due)})` : '';
+  const place = ['urgent', 'todo'].includes(r.kind) && ['pc', 'phone'].includes(r.where) ? t('place.' + r.where) : '';
+  const due = r.due ? t(r.kind === 'late' ? 'due.past' : 'due.ahead', {day: sayDay(r.due), away: sayAway(r.due)}) : '';
   const end = r.ends && new Date(r.ends);
-  const ends = end ? `posting ${end <= new Date() ? 'ended' : 'ends'} ${sayDay(ymd(end))} ${hm(end)}` : '';
+  const ends = end ? t(end <= new Date() ? 'posting.ended' : 'posting.ends',
+    {when: `${sayDay(ymd(end))} ${hm(end)}`}) : '';
   const rest = something([r.text.includes(r.for) ? '' : r.for, place, due, ends]).join(' · ');
-  const word = signIn ? 'Sign in' : r.kind === 'task' ? 'Open the task' : 'Open';
-  return el('li', '', el('div', 'ja-task', pill(signIn ? 'Sign in' : KINDS[r.kind], ...mark),
+  const word = t(signIn ? 'open.sign-in' : r.kind === 'task' ? 'open.task' : 'open');
+  return el('li', '', el('div', 'ja-task', pill(t('kind.' + (signIn ? 'sign-in' : r.kind)), ...mark),
     el('div', 'ja-what', r.text), rest ? el('div', 'ja-quiet', rest) : '',
     webLink(r.link) ? el('div', 'ja-acts', anchor(r.link, 'ja-btn wide', word)) : ''));
 };
-draw('y-tasks', () => (TASKS.length ? [el('h2', '', plural(TASKS.length, 'task') + ' for you'),
+draw('y-tasks', () => (TASKS.length ? [el('h2', '', t('you.tasks', {n: TASKS.length})),
   el('ul', 'ja-rows', ...TASKS.map(taskCard)),
-  ASK_PAGE && !QUESTIONS.length ? anchor(ASK_PAGE, 'ja-quiet ja-far', 'Open the Questions page') : ''] : []));
+  ASK_PAGE && !QUESTIONS.length ? anchor(ASK_PAGE, 'ja-quiet ja-far', t('you.page')) : ''] : []));
 
 // --- Applications ---
 
@@ -828,21 +803,22 @@ const facts = (pairs) => el('dl', 'ja-facts', ...pairs.filter(([, fact]) => fact
 // One step's lines: its name, its day and state, who is there, and what is awaited after it.
 const stepLines = (s, name) => [el('span', 'ja-what', name),
   el('span', 'ja-sub', something([s.when, s.state]).join(' · ')), s.detail ? el('span', 'ja-sub', s.detail) : '',
-  s.awaits && s.st !== 'waiting' ? el('span', 'ja-sub', `Awaiting: ${s.awaits}, since ${sayDay(s.since)}`) : ''];
+  s.awaits && s.st !== 'waiting' ? el('span', 'ja-sub', t('step.awaiting', {what: s.awaits, day: sayDay(s.since)}))
+    : ''];
 // What a process waits for, on its application's row: its next step, or what is awaited and since when.
 const processLines = (r) => {
   const mine = (rows) => rows.find((x) => x.ids.includes(r.id));
   const [moving, held] = [mine(PROCESSES.moving), mine(PROCESSES.held)];
   if (moving && moving.next.length) {
     const n = moving.next[0];
-    if (!n.day) return [`Next: ${n.step}, no day yet`];
-    const how = n.proposed ? 'proposed for ' : n.due ? 'due ' : '';
-    const hour = n.time ? ' ' + n.time.split('–')[0] : '';
-    return [`Next: ${n.step}, ${how}${sayDay(n.day)}${hour}, ${sayAway(n.day)}`];
+    if (!n.day) return [t('row.next-no-day', {step: n.step})];
+    const day = sayDay(n.day) + (n.time ? ' ' + n.time.split('–')[0] : '');
+    const when = n.proposed ? t('row.proposed-for', {day}) : n.due ? t('due', {day}) : day;
+    return [t('row.next', {step: n.step, when, away: sayAway(n.day)})];
   }
   if (moving) {
     const past = moving.steps.filter((s) => s.st === 'past').pop();
-    return [past ? `${past.step}, ${past.when}: tell Claude how it went` : 'No next step yet'];
+    return [past ? t('row.past', {step: past.step, when: past.when}) : t('row.no-next')];
   }
   if (!held) return [];
   const waits = held.steps.filter((s) => s.awaits);
@@ -850,29 +826,33 @@ const processLines = (r) => {
   const since = waits.length ? waits.map((s) => s.since).sort()[0] : done ? done.done : '';
   // The company is the row's title already: a wait's text that starts with it ("Acme: feedback") drops it.
   const text = waits.map((s) => s.awaits.replace(held.company + ': ', '')).join('; ');
-  return something([text || (done ? 'No word since: ' + done.step : 'No word yet'),
-    since ? `Since ${sayDay(since)} (${sayAway(since)})` : '']);
+  return something([text || (done ? t('row.no-word-since', {step: done.step}) : t('row.no-word')),
+    since ? t('row.since', {day: sayDay(since), away: sayAway(since)}) : '']);
 };
+const placeOf = (r) => something([r.where, r.mode && nameOf('mode', r.mode)]).join(', ');
 const appRow = (r) => {
   const steps = inOrder(STEPS.filter((s) => s.ids.includes(r.id)));
   const first = APPS.get(r.again);  // an application to the same offer before this one
   return el('li', '', unfold(el('span', 'ja-main',
     el('span', 'ja-top', el('span', 'ja-what', r.company),
-      r.applied ? el('span', 'ja-sub', el('span', 'ja-hid', 'sent '), sayDay(r.applied)) : ''),
+      r.applied ? el('span', 'ja-sub', el('span', 'ja-hid', t('app.sent') + ' '), sayDay(r.applied)) : ''),
     el('span', '', r.role), ...processLines(r).map((line) => el('span', 'ja-sub', line)),
-    el('span', 'ja-pills', pill(...STAGES[r.stage]), r.warn ? pill('Warning', 'warn', 'ask') : '',
-      first ? pill('Sent twice', 'off', 'dots') : '')),
-  facts([['Status', r.status], ['Place', r.where], ['CV', r.cv], ['Warning', r.warn],
-    ['Sent twice', first ? `The first was ${first.role}, sent ${sayDay(first.applied)}` : ''], ['Folder', r.folder]]),
+    el('span', 'ja-pills', pill(nameOf('stage', r.stage), ...STAGES[r.stage]),
+      r.warn.length ? pill(t('app.warning'), 'warn', 'ask') : '', first ? pill(t('app.twice'), 'off', 'dots') : '')),
+  facts([[t('app.status'), say(r.status)], [t('app.place'), placeOf(r)], [t('app.cv'), r.cv],
+    [t('app.warning'), r.warn.map(say).join('; ')],
+    [t('app.twice'), first ? t('app.first', {role: first.role, day: sayDay(first.applied)}) : ''],
+    [t('app.folder'), r.folder]]),
   steps.length ? el('ul', 'ja-steps', ...steps.map((s) => el('li', '', ...stepLines(s, s.step)))) : ''));
 };
 
 // The filters count inside the list Overview opened, when there is one. A search counts every status, so a match
 // outside the pressed one shows.
-const FILTERS = [['open', 'Open'], ['all', 'All'], ...Object.entries(STAGES).map(([stage, [word]]) => [stage, word])];
+const FILTERS = [['open', t('app.open')], ['all', t('app.all')],
+  ...Object.keys(STAGES).map((stage) => [stage, nameOf('stage', stage)])];
 const inFilter = (r, filter) => filter === 'all' || (filter === 'open' ? OPEN.includes(r.stage) : r.stage === filter);
 const matching = () => DATA.applications
-  .filter((r) => matches(STATE.q, r.company, r.role, r.where, STAGES[r.stage][0]));
+  .filter((r) => matches(STATE.q, r.company, r.role, placeOf(r), nameOf('stage', r.stage)));
 const inList = () => matching().filter((r) => !STATE.only || STATE.only.ids.includes(r.id));
 const shownApps = () => inList().filter((r) => inFilter(r, STATE.stage)).sort((x, y) => byText((r) => r.applied)(y, x));
 const drawApps = () => redraw('app-only', 'app-filters', 'app-count', 'app-rows', 'app-more');
@@ -883,13 +863,13 @@ const pick = (stage, only = STATE.only) => {
 draw('app-only', () => {
   if (!STATE.only) return [];
   const chip = button('ja-only', () => pick('all', null), el('span', '', STATE.only.label), sign('cross'));
-  chip.setAttribute('aria-label', `Only: ${STATE.only.label}. Show all applications`);
+  chip.setAttribute('aria-label', t('app.only', {list: STATE.only.label}));
   return [el('div', '', chip)];
 });
 // Built once, then only updated, so a press keeps the focus and the strip's place.
 const CHIPS = FILTERS.map(([filter, word]) => {
   const count = el('b', 'ja-n');
-  const tone = STAGES[filter] ? ' t-' + STAGES[filter][1] : '';
+  const tone = STAGES[filter] ? ' t-' + STAGES[filter][0] : '';
   return {filter, count, chip: button('ja-chip' + tone, () => pick(filter), word + ' ', count)};
 });
 document.querySelector('[data-draw="app-filters"]').append(...CHIPS.map((c) => c.chip));
@@ -903,7 +883,7 @@ draw('app-filters', (strip) => CHIPS.forEach(({filter, count, chip}) => {
 }));
 draw('app-count', () => {
   const n = shownApps().length;
-  return [n ? `${plural(n, 'application')}, newest first${n > STATE.shown ? `, ${STATE.shown} shown` : ''}` : ''];
+  return [n ? t(n > STATE.shown ? 'app.count-cut' : 'app.count', {n, shown: STATE.shown}) : ''];
 });
 const nothing = (text) => el('li', 'ja-quiet ja-none', text);
 draw('app-rows', () => {
@@ -911,14 +891,14 @@ draw('app-rows', () => {
   // The one row that Overview asked for shows its steps at once.
   if (STATE.only && rows.length === 1) rows[0].querySelector('details').open = true;
   const q = STATE.q.trim();
-  return rows.length ? rows : [nothing(q ? `Nothing here matches "${q}".` : 'No application here.')];
+  return rows.length ? rows : [nothing(q ? t('app.no-match', {q}) : t('app.none'))];
 });
 draw('app-more', (box) => {
   const [rows, others] = [shownApps(), matching().length];
   const left = rows.length - STATE.shown;
   if (!rows.length && others) {
-    return [button('ja-btn wide', () => pick('all', null), STATE.q.trim()
-      ? `Show the ${plural(others, 'match', 'matches')} in all applications` : `Show all ${others}`)];
+    return [button('ja-btn wide', () => pick('all', null),
+      t(STATE.q.trim() ? 'app.elsewhere' : 'app.show-all', {n: others}))];
   }
   if (left <= 0) return [];
   return [button('ja-btn wide', () => {
@@ -928,7 +908,7 @@ draw('app-more', (box) => {
     STATE.shown += PAGE;
     redraw('app-count', 'app-more');
     more[0].querySelector('summary').focus({preventScroll: true});
-  }, `Show ${Math.min(PAGE, left)} more`)];
+  }, t('app.show-more', {n: Math.min(PAGE, left)}))];
 });
 byId('app-search').addEventListener('input', (e) => {
   Object.assign(STATE, {q: e.target.value, shown: PAGE});
@@ -943,7 +923,7 @@ const foldHead = (name, tone, icon, title, n, line) => draw(name, () => [el('spa
 // Rows in named groups: groups is [[name, rows]].
 const grouped = (groups, item) => {
   const some = groups.filter(([, rows]) => rows.length);
-  if (!some.length) return [el('p', 'ja-quiet', 'Nothing here.')];
+  if (!some.length) return [el('p', 'ja-quiet', t('nothing'))];
   return some.flatMap(([name, rows]) => [el('h3', '', name + ' ', el('span', 'ja-n', String(rows.length))),
     el('ul', 'ja-list', ...rows.map((row) => el('li', '', item(row))))]);
 };
@@ -952,76 +932,99 @@ const linkRow = (url, ...kids) => {
   return webLink(url) ? anchor(url, 'ja-row', main) : el('div', 'ja-row', main);
 };
 
-const LOGIN = {'needs-sign-up': ['Needs sign-up', 'warn', 'pen'], expired: ['Signed out', 'warn', 'bar'],
-               'needs-sign-in': ['Needs sign-in', 'warn', 'bar'], 'needs-reconnect': ['Reconnect', 'neg', 'cross'],
-               blocked: ['Blocked', 'neg', 'cross'], 'signed-in': ['Signed in', 'pos', 'check'],
-               connected: ['Connected', 'pos', 'check'], unknown: ['Not checked', 'off', 'dots']};
+const LOGIN = {'needs-sign-up': ['warn', 'pen'], expired: ['warn', 'bar'], 'needs-sign-in': ['warn', 'bar'],
+               'needs-reconnect': ['neg', 'cross'], blocked: ['neg', 'cross'], 'signed-in': ['pos', 'check'],
+               connected: ['pos', 'check']};
 // A site signed out that no application waits for is no work of the person's.
 const loginGroup = (r) => {
   if (r.needs) return r.jobs || r.kind === 'connector' ? 'needs' : 'idle';
   return ['signed-in', 'connected'].includes(r.status) ? r.status : 'out';
 };
 const loginsIn = (group) => DATA.logins.filter((r) => loginGroup(r) === group)
-  .sort((x, y) => y.jobs - x.jobs || x.name.localeCompare(y.name));
+  .sort((x, y) => y.jobs - x.jobs || compare(x.name, y.name));
 const [needs, idle] = [loginsIn('needs'), loginsIn('idle')];
-foldHead('s-logins', 'warn', 'key', 'Logins', DATA.logins.length, something([
-  needs.length ? plural(needs.length, 'needs', 'need') + ' you' : '',
-  idle.length ? `${plural(idle.length, 'site')} signed out; nothing waits on ${idle.length === 1 ? 'it' : 'them'}` : '',
-]).join('. ') || (DATA.logins.length ? 'None needs you' : ''));
-draw('login-rows', () => grouped([['Needs you', needs], ['Signed out, nothing waits on them', idle],
-  ['Signed in', loginsIn('signed-in')], ['Connected', loginsIn('connected')], ['Not signed in', loginsIn('out')]],
-(r) => {
-  const [word, tone, name] = LOGIN[r.status] || [r.status, 'off', 'dots'];
+foldHead('s-logins', 'warn', 'key', t('logins.title'), DATA.logins.length, something([
+  needs.length ? t('logins.need', {n: needs.length}) : '', idle.length ? t('logins.idle', {n: idle.length}) : '',
+]).join('. ') || (DATA.logins.length ? t('logins.none-needs') : ''));
+const LOGIN_GROUPS = [['needs', needs], ['idle', idle],
+  ...['signed-in', 'connected', 'out'].map((group) => [group, loginsIn(group)])];
+draw('login-rows', () => grouped(LOGIN_GROUPS.map(([group, rows]) => [t('logins.group.' + group), rows]), (r) => {
+  const [word, [tone, name]] = [nameOf('login', r.status), LOGIN[r.status] || ['off', 'dots']];
   return linkRow(r.link, el('span', 'ja-what', r.name),
-    el('span', 'ja-sub', something([r.kind === 'connector' ? 'connector' : '',
-      r.jobs ? plural(r.jobs, 'application waits', 'applications wait') : '',
-      `${r.stale ? 'not checked since' : 'checked'} ${sayStamp(r.checked)}`]).join(' · ')),
+    el('span', 'ja-sub', something([r.kind === 'connector' ? t('logins.connector') : '',
+      r.jobs ? t('logins.wait', {n: r.jobs}) : '',
+      t(r.stale ? 'logins.stale' : 'logins.checked', {when: sayStamp(r.checked)})]).join(' · ')),
     r.fix || r.note ? el('span', 'ja-sub', r.fix || r.note) : '',
     // A sign-in nobody checked for days may have ended: its mark is no longer the green one.
     el('span', 'ja-pills', r.stale ? pill(word, 'off', 'dots') : pill(word, tone, name)));
 }));
 
-const exclusionsOf = (q) => DATA.excluded.filter((r) => matches(q, r.employer, r.why, r.fact, r.jobs, r.how, r.by));
-foldHead('s-excluded', 'neg', 'ban', 'Excluded employers', DATA.excluded.length, "You don't apply to these");
+// Each excluded employer in words: a category a finding ties it to only in part says so.
+const EXCLUDED = DATA.excluded.map((r) => ({
+  employer: r.group ? t('excluded.group', {employer: r.employer}) : r.employer,
+  why: r.why.map(({label, level}) => (level ? t('excluded.why-level', {label, level: nameOf('level', level)}) : label))
+    .join('; ') || t('excluded.why'),
+  withdrew: r.withdrew ? t('excluded.withdrew') : '', by: t('excluded.by.' + r.by),
+  fact: r.fact || t('excluded.no-finding'), source: r.source, jobs: andMore(r.jobs, 5), since: r.since}));
+const exclusionsOf = (q) => EXCLUDED.filter((r) => matches(q, r.employer, r.why, r.fact, r.jobs, r.withdrew, r.by));
+foldHead('s-excluded', 'neg', 'ban', t('excluded.title'), EXCLUDED.length, t('excluded.line'));
 draw('excl-count', () => {
   const q = byId('excl-search').value;
-  return [q.trim() ? `${exclusionsOf(q).length} of ${plural(DATA.excluded.length, 'employer')}` : ''];
+  return [q.trim() ? t('excluded.count', {found: exclusionsOf(q).length, n: EXCLUDED.length}) : ''];
 });
 draw('excl-rows', () => {
   const rows = exclusionsOf(byId('excl-search').value);
   return rows.length ? rows.map((r) => el('li', '', unfold(
     el('span', 'ja-main', el('span', 'ja-what', r.employer),
-      el('span', 'ja-sub', r.why + (r.how === 'Withdrawn' ? ' · you withdrew' : ''))),
-    facts([['By', r.by], ['Found', r.fact],
-      ['Source', webLink(r.source) ? anchor(r.source, '', r.source.split('/')[2]) : ''],
-      ['Jobs', r.jobs], ['Since', sayDay(r.since)]])))) : [nothing('Nothing here.')];
+      el('span', 'ja-sub', something([r.why, r.withdrew]).join(' · '))),
+    facts([[t('excluded.by'), r.by], [t('excluded.found'), r.fact],
+      [t('excluded.source'), webLink(r.source) ? anchor(r.source, '', r.source.split('/')[2]) : ''],
+      [t('excluded.jobs'), r.jobs], [t('excluded.since'), sayDay(r.since)]])))) : [nothing(t('nothing'))];
 });
 byId('excl-search').addEventListener('input', () => redraw('excl-rows', 'excl-count'));
 
 const ahead = STEPS.filter((s) => s.rank === 0).sort(byText((s) => s.due || s.date || '9'));
 const awaited = STEPS.filter((s) => s.rank === 1).sort(byText((s) => s.date));
 const behind = STEPS.filter((s) => s.rank === 2).sort((x, y) => byText((s) => s.date)(y, x));
-const STEP_GROUPS = [['Ahead', ahead], ['Waiting on an employer', awaited], ['Behind', behind]];
-foldHead('s-steps', 'go', 'list', 'All hiring steps', STEPS.length, STEP_GROUPS.filter(([, rows]) => rows.length)
-  .map(([name, rows]) => `${rows.length} ${name.toLowerCase()}`).join(', '));
-draw('step-rows', () => grouped(STEP_GROUPS,
+const STEP_GROUPS = [['ahead', ahead], ['awaited', awaited], ['behind', behind]];
+foldHead('s-steps', 'go', 'list', t('steps.title'), STEPS.length, STEP_GROUPS.filter(([, rows]) => rows.length)
+  .map(([group, rows]) => t('steps.n-' + group, {n: rows.length})).join(', '));
+draw('step-rows', () => grouped(STEP_GROUPS.map(([group, rows]) => [t('steps.' + group), rows]),
   (s) => linkRow('', ...stepLines(s, something([s.company, s.step]).join(' · ')))));
 
-foldHead('s-claude', 'ask', 'spark', "Claude's next", FOR_CLAUDE.length,
-  FOR_CLAUDE.length ? 'Claude does these; nothing for you to do' : 'Nothing queued');
+foldHead('s-claude', 'ask', 'spark', t('claude.title'), FOR_CLAUDE.length,
+  t(FOR_CLAUDE.length ? 'claude.line' : 'claude.none'));
 draw('claude-rows', () => grouped(
-  [['In progress', 'working'], ['Queued', 'queued']].map(([name, k]) => [name, FOR_CLAUDE.filter((r) => r.kind === k)]),
+  ['working', 'queued'].map((k) => [t('claude.' + k), FOR_CLAUDE.filter((r) => r.kind === k)]),
   (r) => linkRow(r.link, el('span', '', r.text), r.text.includes(r.for) ? '' : el('span', 'ja-sub', r.for))));
 
 // The last run: its problems by step, each fix after its problem in grey, to paste to Claude.
-foldHead('s-run', 'off', 'run', 'Last run', DATA.problems.length || '', something([
-  DATA.problems.length ? plural(DATA.problems.length, 'problem') : '',
-  META.unfinished ? 'did not finish' : '']).join(', ') || 'No problems');
+foldHead('s-run', 'off', 'run', t('run.title'), DATA.problems.length || '', something([
+  DATA.problems.length ? t('run.problems', {n: DATA.problems.length}) : '',
+  META.unfinished ? t('run.unfinished') : '']).join(', ') || t('run.no-problems'));
+// The last run and the next one, in a line. A run's days are codes: daily, weekdays, none, or "mon,wed".
+const WEEKDAY = formatOf({weekday: 'short', timeZone: 'UTC'});
+const daysOf = (days) => days.split(',').filter(Boolean).map((d) => WEEKDAY.format(
+  atMidnight(addDays('2024-01-01', ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].indexOf(d))))).join(', ');
+const runLine = ({state, began, ended, days, time}) => {
+  const problems = DATA.problems.length;
+  const said = state && t('run.state.' + state);
+  const values = {began: began && sayStamp(began), ended: ended && (began ? ended.slice(11) : sayStamp(ended)),
+                  state: problems ? t('run.and-problems', {state: said, n: problems}) : said};
+  const last = t(!state ? 'run.never' : !ended ? 'run.started' : began ? 'run.span' : 'run.ended', values);
+  const named = ['daily', 'weekdays'].includes(days) ? t('run.next.' + days) : daysOf(days);
+  return `${last} ${days === 'none' ? t('run.next.none') : t('run.next', {days: named, time})}`;
+};
+// A step the scripts name has a text; another name was given by hand and is shown as it is.
+const stepName = (step) => {
+  const key = 'problem.' + step.replaceAll(' ', '-');
+  return key in TEXTS ? t(key) : step[0].toUpperCase() + step.slice(1);
+};
 draw('run-rows', () => {
   const steps = [...new Set(DATA.problems.map((p) => p.step))];
-  return [el('p', 'ja-quiet', META.run), ...steps.flatMap((step) => {
+  return [el('p', 'ja-quiet', runLine(META.run)), ...steps.flatMap((step) => {
     const mine = DATA.problems.filter((p) => p.step === step);
-    return [el('h3', '', `${step[0].toUpperCase()}${step.slice(1)}: ${mine.length}`),
+    return [el('h3', '', t('run.step', {step: stepName(step), n: mine.length})),
       el('ul', 'ja-problems', ...mine.map((p) => el('li', '', p.what, p.do ? ' ' : '',
         p.do ? el('span', 'ja-fix', p.do) : '')))];
   })];

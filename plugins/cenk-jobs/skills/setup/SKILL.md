@@ -49,7 +49,7 @@ One file for each kind of role, `CVs/versions/1 Backend Lead.json` in the shape 
 
 ## 6. The two pages
 
-`dashboard.py render <a temporary folder>`, then publish both as `../../references/pages.md` says, private to the person. Keep the links: `settings.py set DASHBOARD_URL=<link> QUESTIONS_PAGE=<link>`. Then tell them what the pages are for: the dashboard shows where everything stands; on the Questions page they answer what their records do not, once.
+In English, or in Turkish with `settings.py set PAGE_LANGUAGE=tr`. `dashboard.py render <a temporary folder>`, then publish both as `../../references/pages.md` says, private to the person. Keep the links: `settings.py set DASHBOARD_URL=<link> QUESTIONS_PAGE=<link>`. Then tell them what the pages are for: the dashboard shows where everything stands; on the Questions page they answer what their records do not, once.
 
 ## 7. The first search
 

@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{LANGUAGE}}">
 <head>
 <meta charset="utf-8">
-<title>${title}</title>
+<title>{{TITLE}}</title>
 <style>
   /* Read at a glance during a call: few words, large type, a strong heading band per block, high contrast. */
   :root { color-scheme: light dark; --fg: #111; --muted: #4a4a4a; --bg: #fbfbf8; --band: #1f4e5a; --band-fg: #fff;
@@ -20,7 +20,7 @@
   .top b { font-size: 1.25em; color: var(--fg); }
   .top a { color: var(--key); }
   .top .size { margin-left: auto; font-weight: 400; font-size: 0.8em; }
-  .grid { flex: 1; min-height: 0; column-count: ${columns}; column-gap: 0.6em; column-fill: auto; }
+  .grid { flex: 1; min-height: 0; column-count: {{COLUMNS}}; column-gap: 0.6em; column-fill: auto; }
   .block { break-inside: avoid; margin: 0 0 0.55em; background: var(--card); border: 1px solid var(--line);
            border-radius: 0.3em; overflow: hidden; }
   .block h2 { margin: 0; padding: 0.15em 0.45em; background: var(--band); color: var(--band-fg); font-size: 0.72em;
@@ -32,12 +32,14 @@
 </head>
 <body>
 <div id="sheet">
-  <div class="top">${top}<span class="size" id="size"></span></div>
-  <div class="grid" id="grid">
-${blocks}
+  <div class="top">{{TOP}}<span class="size" id="size"></span></div>
+  <div class="grid" id="grid" lang="en">
+{{BLOCKS}}
   </div>
 </div>
+<script type="application/json" id="ja-texts">{{TEXTS}}</script>
 <script>
+{{TEXT_TOOLS}}
 // The text shrinks until the page fits its window without scrolling, and the size is shown in the top line.
 // A column layout that overflows grows sideways, so both directions are measured.
 (function () {
@@ -49,8 +51,10 @@ ${blocks}
     var size = 34;
     document.body.style.fontSize = size + 'px';
     while (size > 8 && !fits()) { size -= 0.5; document.body.style.fontSize = size + 'px'; }
-    out.textContent = 'text ' + size + 'px' + (fits() ? '' : ' (still too long: shorten the keyword sheet)');
+    out.textContent = t(fits() ? 'size' : 'too-long', {size: size + 'px'});
   }
+  var day = document.getElementById('day');
+  if (day) day.textContent = sayDay(day.getAttribute('datetime'));
   window.addEventListener('resize', fit);
   fit();
 })();

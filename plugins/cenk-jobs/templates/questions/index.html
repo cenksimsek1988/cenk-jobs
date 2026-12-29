@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{LANGUAGE}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>cenk-jobs · Questions for you</title>
+<title>{{title}}</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap">
@@ -83,62 +83,62 @@ textarea { min-height: 7rem; resize: vertical; }
 <body>
 <main class="wrap">
   <header>
-    <h1>Questions for you</h1>
-    <p class="lede">What only you can do, and what your job applications need and your records don't hold yet. Do or
-      answer each, then send it to Claude: your main job-search session writes each one into your records at once,
-      the applications waiting on it go on, and a note appears under it. Each is asked once.</p>
+    <h1>{{heading}}</h1>
+    <p class="lede">{{about}}</p>
     <p class="tally" id="tally"></p>
     <p class="tally" id="handled" hidden></p>
-    <p class="hint" id="dash-link" hidden>All your applications, logins and interviews: <a target="_blank" rel="noopener noreferrer">your dashboard</a>.</p>
+    <p class="hint" id="dash-link" hidden></p>
   </header>
-  <p class="notice" id="notice" hidden>Open this page signed in to claude.ai to answer your questions.</p>
+  <p class="notice" id="notice" hidden>{{signed-out}}</p>
 
   <section id="sec-task" hidden>
-    <h2>To do</h2>
-    <p class="lede">What only you can do, each with its page: a sign-in or sign-up (its tab is open in your Chrome too), an AI interview, a test, a message to read. Press Done once it is done, then send it: Claude finishes its side, such as the mail's label.</p>
+    <h2>{{task.title}}</h2>
+    <p class="lede">{{task.about}}</p>
     <div class="list" id="list-task"></div>
   </section>
 
   <section id="sec-decision" hidden>
-    <h2>Allow, or exclude?</h2>
-    <p class="lede">A finding your rules leave to you, or one where your rule is unclear. Your answer covers the employer in this finding's category: Allow, and its jobs go on unless another category of it excludes it; Exclude, and it joins your excluded employers. Discuss sends the question to Claude, to talk it through in your main session.</p>
+    <h2>{{decision.title}}</h2>
+    <p class="lede">{{decision.about}}</p>
     <div class="list" id="list-decision"></div>
   </section>
 
   <section id="sec-fact" hidden>
-    <h2>About you</h2>
-    <p class="lede">Facts forms ask for. Marked private: kept only in your personal record and used only in forms.</p>
+    <h2>{{fact.title}}</h2>
+    <p class="lede">{{fact.about}}</p>
     <div class="list" id="list-fact"></div>
   </section>
 
   <section id="sec-job" hidden>
-    <h2>For one job</h2>
-    <p class="lede">For one application: whether to apply, or writing only you can do, such as a motivation answer.</p>
+    <h2>{{job.title}}</h2>
+    <p class="lede">{{job.about}}</p>
     <div class="list" id="list-job"></div>
   </section>
 
   <section id="sec-general" hidden>
-    <h2>Other questions</h2>
-    <p class="lede">Anything else Claude needs from you, such as how you want something done.</p>
+    <h2>{{general.title}}</h2>
+    <p class="lede">{{general.about}}</p>
     <div class="list" id="list-general"></div>
   </section>
 
   <div class="sendbar" id="sendbar">
-    <div class="row"><button type="button" class="save" id="send" disabled>Send my answers to Claude</button></div>
+    <div class="row"><button type="button" class="save" id="send" disabled>{{send}}</button></div>
     <p class="hint" id="send-hint" aria-live="polite"></p>
   </div>
 
-  <p class="notice" id="empty" hidden>No questions are waiting. New ones appear here after each run.</p>
+  <p class="notice" id="empty" hidden>{{none}}</p>
 
   <section id="sec-done" hidden>
-    <h2>Done</h2>
-    <p class="lede">Sent to Claude, and handled by Claude in the last 7 days, each with what happened.</p>
+    <h2>{{done.title}}</h2>
+    <p class="lede">{{done.about}}</p>
     <div class="list" id="list-done"></div>
   </section>
 </main>
 
+<script type="application/json" id="ja-texts">{{TEXTS}}</script>
 <script type="application/json" id="ja-data">{{DATA}}</script>
 <script>
+{{TEXT_TOOLS}}
 // questions.py works out DATA. The answers are kept in the page's own store, where Claude reads them; a "sent" on one
 // says that Claude was told of it.
 const DATA = JSON.parse(document.getElementById('ja-data').textContent);
@@ -182,13 +182,26 @@ function linked(cls, text) {
 }
 
 const isWeb = (url) => /^https?:\/\//.test(url || '');
-const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const time = (iso) => new Date(iso).toLocaleString([],
-  { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const reason = (e, otherwise) => (e && e.message) || otherwise;
+const TIME = formatOf({ day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const time = (iso) => (Number.isNaN(Date.parse(iso)) ? '' : TIME.format(new Date(iso)));
+const reason = (e, otherwise) => (e && e.message) || t(otherwise);
 
 const isSent = (q) => Boolean(answers[q.id] && answers[q.id].sent);
 const isOpen = (q) => !q.done && !isSent(q);
+
+// --- to Claude: these two are read by Claude, not by the person, and stay in English ---
+
+// Ids and counts only: a question's text can hold pay figures or an employer's words, and a comment is not covered
+// by the page's owner-only store. Claude reads the questions and answers from that store.
+function recordThese(items) {
+  const n = Object.fromEntries(KINDS.map((kind) => [kind, items.filter((q) => q.kind === kind).length]));
+  const talk = items.filter((q) => answers[q.id].answer === 'discuss' && !q.personal).map((q) => q.id);
+  return `Questions page: please record my answers (${items.length} new: ${n.task} done, ${n.decision} employer, `
+    + `${n.fact} about me, ${n.job} for one job, ${n.general} other).`
+    + (talk.length ? ` To discuss: ${talk.join(', ')}.` : '');
+}
+
+const discussThis = (q) => `Questions page: please discuss question ${q.id}.`;
 
 // --- telling Claude ---
 
@@ -209,16 +222,10 @@ async function refreshSend() {
 
 function showSend(message) {
   const n = unsent().length;
-  $('send').textContent = `Send my ${n ? count(n, 'answer') : 'answers'} to Claude`;
+  $('send').textContent = n ? t('send.n', { n }) : t('send');
   $('send').disabled = !n || sending !== 'available';
-  const hints = {
-    available: n ? 'Your main session writes them into your records now; a note appears under each.'
-      : 'No new answers since Claude last handled this page.',
-    no_session: 'No Claude session is listening right now: say "read my answers" in your main job-search session, or '
-      + 'Claude handles them at the daily run.',
-  };
-  $('send-hint').textContent = message || hints[sending]
-    || 'Sending is off in this view: Claude handles your answers at the daily run, or tell Claude in your main session.';
+  const hints = { available: n ? 'send.ready' : 'send.nothing', no_session: 'send.no-session' };
+  $('send-hint').textContent = message || t(hints[sending] || 'send.off');
 }
 
 async function tellClaude(element, text) {
@@ -231,26 +238,14 @@ const now = () => new Date().toISOString();
 async function sendAll() {
   const items = unsent();
   if (!items.length) return;
-  const n = Object.fromEntries(KINDS.map((kind) => [kind, items.filter((q) => q.kind === kind).length]));
-  // Ids and counts only: a question's text can hold pay figures or an employer's words, and a comment is not covered
-  // by the page's owner-only store. Claude reads the questions and answers from that store.
-  const talk = items.filter((q) => answers[q.id].answer === 'discuss' && !q.personal).map((q) => q.id);
-  const text = `Questions page: please record my answers (${items.length} new: ${n.task} done, ${n.decision} employer, `
-    + `${n.fact} about me, ${n.job} for one job, ${n.general} other).`
-    + (talk.length ? ` To discuss: ${talk.join(', ')}.` : '');
-  showSend('Sending…');
+  showSend(t('send.sending'));
   $('send').disabled = true;
   try {
-    await tellClaude($('sendbar'), text);
+    await tellClaude($('sendbar'), recordThese(items));
   } catch (e) {
-    const faults = {
-      rate_limited: 'Sent a moment ago: wait a little before sending again.',
-      claude_unavailable: 'No Claude session could take it right now. Claude handles your answers at the daily run, or '
-        + 'tell Claude in your main session.',
-    };
+    const faults = { rate_limited: 'send.rate-limited', claude_unavailable: 'send.unavailable' };
     await refreshSend();
-    showSend(faults[e && e.code]
-      || `Not sent: ${reason(e, 'the page could not reach Claude')}. Your answers are saved.`);
+    showSend(t(faults[e && e.code] || 'send.failed', { why: reason(e, 'fault.claude') }));
     return;
   }
   sentAt = now();
@@ -258,68 +253,63 @@ async function sendAll() {
   // open (it may be sent again): counted and said, never hidden.
   const marks = await Promise.allSettled(items.map((q) => keep(q, { ...answers[q.id], sent: sentAt })));
   const missed = marks.filter((mark) => mark.status === 'rejected').length;
-  showSend('Sent. Your main session is recording them; notes appear under each question as it goes.'
-    + (missed ? ` ${count(missed, 'answer')} could not be marked sent and stay open here.` : ''));
+  showSend(t('send.sent') + (missed ? ' ' + t('send.unmarked', { n: missed }) : ''));
 }
 
 // --- one answer ---
 
 // Does something to the store and says so on the card; false when it failed.
 async function doing(status, word, failed, act) {
-  Object.assign(status, { className: 'saved', textContent: word });
+  Object.assign(status, { className: 'saved', textContent: t(word) });
   try {
     await act();
     return true;
   } catch (e) {
-    const why = reason(e, 'the page could not reach the store');
-    Object.assign(status, { className: 'err', textContent: `${failed}: ${why}. Try again.` });
+    Object.assign(status, { className: 'err', textContent: t(failed, { why: reason(e, 'fault.store') }) });
     return false;
   }
 }
 
 async function save(q, answer, status, card) {
-  if (!store || !await doing(status, 'Saving…', 'Not saved', () => keep(q, { answer, at: now() }))) return;
+  if (!store || !await doing(status, 'save.saving', 'save.failed', () => keep(q, { answer, at: now() }))) return;
   if (answer !== 'discuss') {
-    status.textContent = 'Saved. Send your answers to Claude when you are done.';
+    status.textContent = t('save.saved');
     return;
   }
   // A question to discuss goes to Claude at once, by its id only (see sendAll); a private one waits for the run.
   if (q.personal || sending !== 'available') {
-    status.textContent = 'Saved: Discuss. Claude brings it up in your main session at the next run.';
+    status.textContent = t('save.discuss-later');
     return;
   }
+  let told = false;
   try {
-    await tellClaude(card, `Questions page: please discuss question ${q.id}.`);
-    status.textContent = 'Sent to Claude: talk it through in your main session.';
+    await tellClaude(card, discussThis(q));
+    told = true;
+    status.textContent = t('save.discuss-sent');
     await keep(q, { answer, at: now(), sent: now() });
   } catch (e) {
     console.warn('not sent, or not marked as sent', q.id, e);
-    if (!status.textContent.startsWith('Sent')) {
-      status.textContent = 'Saved: Discuss. It could not be sent now; Claude brings it up at the next run.';
-    }
+    if (!told) status.textContent = t('save.discuss-unsent');
   }
 }
 
 // Clearing deletes the saved answer, so nothing is sent or recorded for the question.
 async function clear(q, status) {
-  if (store && await doing(status, 'Clearing…', 'Not cleared', () => store.doc(q.id).delete())) {
-    status.textContent = 'Cleared: nothing is recorded for this question.';
+  if (store && await doing(status, 'clear.clearing', 'clear.failed', () => store.doc(q.id).delete())) {
+    status.textContent = t('clear.cleared');
   }
 }
 
 // --- the cards ---
 
-const OPEN_PAGE = { 'sign-in': 'Open the sign-in page', 'sign-up': 'Open the sign-up page',
-  'ai-interview': 'Open the interview', test: 'Open the test', message: 'Open the message', other: 'Open the page' };
-
 // The buttons of a question as [answer, word]; null for one that is typed. Every one but a task has Discuss before its
 // last button.
 function buttonsOf(q) {
-  if (q.kind === 'task') return [['done', 'Done']];
+  if (q.kind === 'task') return [['done', t('button.done')]];
   const own = q.options ? q.options.map((o) => [o.value, o.label])
-    : q.kind === 'decision' ? [['allow', 'Allow'], ['exclude', 'Exclude']] : null;
+    : q.kind === 'decision' ? ['allow', 'exclude'].map((answer) => [answer, t('button.' + answer)]) : null;
   if (!own || own.some(([answer]) => answer === 'discuss')) return own;
-  return [...own.slice(0, -1), ['discuss', 'Discuss'], ...own.slice(-1)];
+  return [...own.slice(0, -1), ['discuss', t('button.discuss')], ...own.slice(-1)];
 }
 
 function wordOf(q, answer) {
@@ -327,14 +317,26 @@ function wordOf(q, answer) {
   return found ? found[1] : answer;
 }
 
+// A sign-in's text with the end of its posting: a time, or a day alone, which ends at its end.
+function endOf(q) {
+  const at = q.ends.includes('T') ? new Date(q.ends) : null;
+  const day = at ? ymd(at) : q.ends;
+  const when = ([0, 1].includes(daysTo(day)) ? sayAway(day) : sayDay(day)) + (at ? ' ' + hm(at) : '');
+  const over = at ? at <= new Date() : day < today();
+  return t(over ? 'posting.ended' : 'posting.ends', { text: q.text, when });
+}
+
 function header(q) {
   const parts = [];
   if (q.employer) parts.push(el('p', 'who', [q.employer, q.role].filter(Boolean).join(' · ')));
-  parts.push(linked('q', q.text));
-  if (q.earlier) parts.push(el('p', 'detail', 'answered before: ' + q.earlier));
+  parts.push(linked('q', q.ends ? endOf(q) : q.text));
+  if (q.earlier) {
+    const answer = [q.earlier.answer, sayDay(q.earlier.date)].filter(Boolean).join(', ');
+    parts.push(el('p', 'detail', t('answered-before', { answer })));
+  }
   if (q.kind === 'task') {
     const p = el('p');
-    p.append(link('open', OPEN_PAGE[q.task], q.link));
+    p.append(link('open', t('open.' + q.task), q.link));
     parts.push(p);
   }
   return parts;
@@ -342,15 +344,15 @@ function header(q) {
 
 function result(who, when, text) {
   const p = el('p', 'result');
-  p.append(el('b', null, `${who}, ${time(when)}: `), text);
+  p.append(el('b', null, t('by.' + who, { when: time(when) }) + ' '), text);
   return p;
 }
 
 function chips(q) {
   const box = el('div', 'chips');
-  if (q.urgent) box.append(el('span', 'chip urgent', 'urgent'));  // a sign-in near its posting's end
+  if (q.urgent) box.append(el('span', 'chip urgent', t('urgent')));  // a sign-in near its posting's end
   box.append(...(q.jobs || []).map((job) => el('span', 'chip', job)));
-  if (q.personal) box.append(el('span', 'chip private', 'private'));
+  if (q.personal) box.append(el('span', 'chip private', t('private')));
   return box.childNodes.length ? [box] : [];
 }
 
@@ -360,17 +362,15 @@ function openCard(q) {
   card.append(...header(q));
   if (q.detail) {
     const detail = linked('detail', q.detail + ' ');
-    if (isWeb(q.source)) detail.append(link('', 'Source', q.source));
+    if (isWeb(q.source)) detail.append(link('', t('source'), q.source));
     card.append(detail);
   }
   card.append(...chips(q));
-  if (q.note) card.append(result('Claude', q.noted_at, q.note));
+  if (q.note) card.append(result('claude', q.noted_at, q.note));
   const buttons = buttonsOf(q);
-  const status = el('p', 'saved', saved ? `Saved: ${wordOf(q, saved.answer)}` : '');
-  if (buttons) {
-    if (saved) status.textContent += '. Press it again to clear.';
-    card.append(buttonRow(q, buttons, status, card));
-  } else card.append(...typedAnswer(q, status, card));
+  const chosen = saved && t(buttons ? 'saved.press-again' : 'saved', { answer: wordOf(q, saved.answer) });
+  const status = el('p', 'saved', chosen);
+  card.append(...(buttons ? [buttonRow(q, buttons, status, card)] : typedAnswer(q, status, card)));
   card.append(status);
   return card;
 }
@@ -396,20 +396,20 @@ function typedAnswer(q, status, card) {
   box.id = 'a-' + q.id;
   box.className = 'typed';
   box.setAttribute('aria-label', q.text);
-  box.placeholder = q.placeholder || (q.kind === 'job' ? 'Your answer, in your words' : 'Your answer');
+  box.placeholder = q.placeholder || t(q.kind === 'job' ? 'answer.long' : 'answer');
   box.value = saved ? saved.answer : '';
   box.dataset.saved = box.value;  // what render tells a draft by
   const row = el('div', 'row');
-  row.append(button('save', 'Save', () => { if (box.value.trim()) save(q, box.value.trim(), status, card); }));
-  if (saved) row.append(button('', 'Clear', () => { box.value = ''; clear(q, status); }));
+  row.append(button('save', t('save'), () => { if (box.value.trim()) save(q, box.value.trim(), status, card); }));
+  if (saved) row.append(button('', t('clear'), () => { box.value = ''; clear(q, status); }));
   return [box, row];
 }
 
 // Recorded by Claude, or sent and not recorded yet: then with the answer given.
 function doneCard(q) {
   const card = el('div', 'card handled');
-  card.append(...header(q), ...chips(q), q.done ? result('Done', q.noted_at, q.note)
-    : result('Sent to Claude', answers[q.id].sent, wordOf(q, answers[q.id].answer)));
+  card.append(...header(q), ...chips(q), q.done ? result('done', q.noted_at, q.note)
+    : result('sent', answers[q.id].sent, wordOf(q, answers[q.id].answer)));
   return card;
 }
 
@@ -421,10 +421,10 @@ function render() {
   const done = QUESTIONS.filter((q) => !isOpen(q)).sort((a, b) => when(b).localeCompare(when(a)));
   const tasks = open.filter((q) => q.kind === 'task').length;
   $('tally').textContent = [
-    tasks ? `${tasks} to do` : '',
-    open.length > tasks ? count(open.length - tasks, 'open question') : '',
-    open.length ? `${open.filter((q) => answers[q.id]).length} answered` : '',
-    done.length ? `${done.length} done` : ''].filter(Boolean).join(' · ');
+    tasks ? t('tally.tasks', { n: tasks }) : '',
+    open.length > tasks ? t('tally.questions', { n: open.length - tasks }) : '',
+    open.length ? t('tally.answered', { n: open.filter((q) => answers[q.id]).length }) : '',
+    done.length ? t('tally.done', { n: done.length }) : ''].filter(Boolean).join(' · ');
   const putBack = drafts();
   KINDS.forEach((kind) => {
     const cards = [];
@@ -432,7 +432,9 @@ function render() {
     open.filter((q) => q.kind === kind).forEach((q) => {
       if (kind === 'decision' && q.category !== category) {
         category = q.category;
-        cards.push(el('h3', null, category));
+        const head = el('h3', null, category);
+        head.lang = 'en';  // of the records: shown in capitals, "Defence industry" in Turkish ones would get a dotted I
+        cards.push(head);
       }
       cards.push(openCard(q));
     });
@@ -471,9 +473,13 @@ async function use(name) {
 
 async function start() {
   $('handled').hidden = !HANDLED.at;
-  if (HANDLED.at) $('handled').textContent = `Last handled by Claude: ${time(HANDLED.at)} · ${HANDLED.summary}`;
+  if (HANDLED.at) {
+    const handled = [t('handled', { when: time(HANDLED.at) }), HANDLED.summary.map(say).join(', ')];
+    $('handled').textContent = handled.join(' · ');
+  }
   $('dash-link').hidden = !isWeb(HANDLED.dashboard);
-  $('dash-link').querySelector('a').href = HANDLED.dashboard;
+  const [before, after] = TEXTS.dashboard.split('{link}');
+  $('dash-link').append(before, link('', t('dashboard.link'), HANDLED.dashboard), after);
   render();
   const db = await use('db');
   if (!db) {

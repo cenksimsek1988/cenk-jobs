@@ -96,8 +96,9 @@ def feed_addresses(search, address, board, words):
             for more, tag in tags or [("&industry=dev", "")]:
                 yield address.format(term=place) + more, tag
     elif search["source"] == "remoterocketship":
-        stack = "?techStack=" + urllib.parse.quote(search["tech"]) if search.get("tech") else ""
-        for word in words:
+        tech = str(search.get("tech") or "")
+        for word in words:  # the site heeds techStack only on the page of that very title
+            stack = "?techStack=" + urllib.parse.quote(tech) if tech and slug(tech) == slug(word) else ""
             yield address.format(board=urllib.parse.quote(board.lower()), term=slug(word)) + stack, word
     else:
         for word in words:

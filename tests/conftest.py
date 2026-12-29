@@ -1,5 +1,7 @@
+import json
 import os
 import pathlib
+import re
 import socket
 import subprocess
 import sys
@@ -12,6 +14,11 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PLUGIN = pathlib.Path(os.environ.get("PLUGIN", ROOT / "plugins" / "cenk-jobs"))
 SCRIPTS = PLUGIN / "scripts"
 CENK_BASE = os.environ.get("CENK_BASE") or str(ROOT.parent / "cenk-base")
+
+
+def read_page(page, block="ja-data"):
+    """The data a page holds, or its texts ("ja-texts")."""
+    return json.loads(re.search(rf'<script type="application/json" id="{block}">(.*?)</script>', page, re.S)[1])
 
 
 def pytest_configure(config):

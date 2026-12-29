@@ -75,7 +75,8 @@ TEXTS = (
 )
 LISTS = ("history", "todo", "steps", "outcomes_before", "needs", "other_urls")
 OBJECTS = ("found", "waits_on", "outcome", "receipt", "prep", "stage_answers", "imported")
-FLAGS = ("accepted", "prep_in_drive")  # accepted: the employer went on, with no step known
+# accepted: the employer went on, with no step known. asked_for: the person said to prepare it (screen.py --prepare)
+FLAGS = ("accepted", "asked_for", "prep_in_drive")
 KEYS = {*LINKS, *TEXTS, *LISTS, *OBJECTS, *FLAGS}
 
 # The longest text a note may be. A plan over it is refused; what already happened is cut, never refused.

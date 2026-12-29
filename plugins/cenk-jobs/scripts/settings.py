@@ -73,6 +73,9 @@ GROUPS = {
         "NAME_ON_CV": ("", TEXT, "the name on top of a letter; empty: that name in capitals"),
         "CONTACT_LINE": ("", TEXT, "the line under it; empty: city, phone, mail and LinkedIn of the profile"),
     },
+    "The pages": {
+        "PAGE_LANGUAGE": ("en", "en|tr", "the language of the two pages and the cheat sheet; the records stay English"),
+    },
     "Where things are": {
         "JOB_SEARCH_HOME": ("", TEXT, "the main folder; empty: this file's own. Every path starts from it"),
         "CHROME": ("", TEXT, "the program that prints the PDFs; empty: Chrome where it is usually installed"),

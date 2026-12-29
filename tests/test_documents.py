@@ -103,6 +103,11 @@ def test_a_cheat_sheet_shows_the_next_steps_keywords_and_no_markup_of_theirs(hom
     page = (folder / "cheat-sheet-wide.html").read_text(encoding="utf-8")
     assert "<h2>Kafka</h2><p><b>Lag</b>: consumer &lt;groups&gt;</p><p>$5 a day</p>" in page
     assert "Tech call" in page and 'href="https://meet.example.com/x"' in page and "column-count: 2;" in page
+    assert '<html lang="en">' in page and '<time id="day" datetime="2099-01-10">' in page
+    cli("settings.py", "set", "PAGE_LANGUAGE=tr")
+    cli("cheat_sheet.py", "J3")
+    page = (folder / "cheat-sheet-wide.html").read_text(encoding="utf-8")
+    assert '<html lang="tr">' in page and '"size":"yazı {size}"' in page
 
 
 @pytest.mark.parametrize(

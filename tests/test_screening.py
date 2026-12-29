@@ -126,13 +126,22 @@ def test_a_posting_that_hires_only_elsewhere(grade, hires_in, out):
         ({"top": 50000, "currency": "EUR", "per": "year"}, "hard"),
         ({"top": 70000, "currency": "EUR", "per": "year"}, "pay_below"),
         ({"top": 80000, "currency": "EUR", "per": "year"}, None),
-        ({"top": 5000, "currency": "USD", "per": "year"}, None),  # another currency is not compared
+        ({"top": 3000, "currency": "USD", "per": "month"}, "hard"),
+        ({"top": 70000, "currency": "USD", "per": "year"}, "pay_below"),
+        ({"top": 90000, "currency": "USD", "per": "year"}, None),
+        ({"top": 5000, "currency": "TRY", "per": "year"}, None),  # its rate moves too fast to compare
         (None, None),
     ],
 )
 def test_pay_is_compared_by_the_code_and_named_without_a_figure(grade, stated, kind):
-    found = grade.pay_gap(stated, "75000 EUR gross a year") or {}
+    found = grade.pay_gap(stated, ["75000 EUR gross a year"]) or {}
     assert found.get("kind") == kind and not re.search(r"\d", found.get("what", ""))
+
+
+def test_the_lowest_figure_counts_where_a_place_has_none(grade):
+    stated = {"top": 60000, "currency": "EUR", "per": "year"}
+    assert not grade.pay_gap(stated, ["90000 EUR a year", "60000 EUR a year", "no figure"])
+    assert not grade.pay_gap(stated, []) and grade.pay_gap(stated, ["90000 EUR a year"])["kind"] == "hard"
 
 
 # --- the free rules ---
@@ -266,6 +275,29 @@ def test_a_posting_nobody_can_read_waits_then_asks_then_is_prepared(home, cli, s
     assert (job("J1")["status"], job("J1")["grade"]) == ("pending", "unread")
 
 
+def test_a_job_the_person_asks_for_is_prepared_whatever_left_it_out(home, cli, search, job):
+    gaps = [gap("Kubernetes in production"), gap("payments", "domain"), gap("ten years", "seniority")]
+    screening(home, cli, fit(*gaps), *search("J1"))
+    assert (job("J1")["status"], job("J1")["grade"]) == ("skipped", "weak")
+    screening(home, cli, fit(*gaps), "--prepare", "J1")
+    assert (job("J1")["status"], job("J1")["prep"]["review"]) == ("pending", "done")
+    assert "prepared already" in cli("screen.py", "start", home / "run" / "again", "--prepare", "J1", code=1)
+
+
+def test_a_job_only_added_can_be_asked_for_and_a_hard_gap_still_ends_it(home, cli, ad, job):
+    cli("track.py", "add", "Hooli", "Java Developer", "https://jobs.example.com/J9", "id=J9")
+    ad("J9")
+    screening(home, cli, fit(gap("you lead a team of ten", "hard")), "--prepare", "J9")
+    assert job("J9")["status"] == "skipped"
+
+
+def test_a_text_that_breaks_off_is_read_again_and_not_graded(home, cli, search, job):
+    cut = {"fit": lambda text, ids: {"jobs": [fit_job(i, cut=True) for i in ids]}}
+    screening(home, cli, cut, *search("J1"))
+    assert job("J1")["status"] == "found" and job("J1")["unread"]
+    assert not (home / "apply" / "postings" / "J1.md").exists()
+
+
 def test_a_link_the_person_sent_goes_straight_to_the_fit_check(home, cli, search):
     cli("track.py", "add", "Hooli", "Chief Accountant", "https://jobs.example.com/J9", "id=J9", "found_by=person")
     switch(home, AD_TRADE_STOP="on")
@@ -288,6 +320,16 @@ def test_only_a_finding_that_would_exclude_gets_a_second_look(home, cli, search,
     second = {"findings": [{"category": "defence", "why": "its page", **stands}]} if stands else None
     check = {"checks": [FLAG], "rule": ""}
     screening(home, cli, {"employer": check, "second": second}, *search("J1"))
+    assert job("J1")["status"] == status
+
+
+@pytest.mark.parametrize("excluded, status", [(True, "excluded"), (False, "pending")])
+def test_the_persons_own_words_exclude_what_their_level_only_asks(home, cli, search, job, excluded, status):
+    rules = {"categories": {"defence": {"action": "discuss", "notes": "Excluded: arms makers in the West."}}}
+    (home / "career-records" / "employer-rules.json").write_text(json.dumps(rules), encoding="utf-8")
+    row = {"category": "defence", "stands": True, "level": "direct", "excluded": excluded, "why": "it is in Ohio"}
+    answers = {"employer": {"checks": [FLAG], "rule": ""}, "second": {"findings": [row]}}
+    screening(home, cli, answers, *search("J1"))
     assert job("J1")["status"] == status
 
 

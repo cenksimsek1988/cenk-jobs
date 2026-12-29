@@ -22,7 +22,7 @@ Its lines to act on: `HELD` (tell the person), `your link stays out` (say why), 
 
 ## Screen
 
-1. `screen.py start "$RUN/screen" --search "$RUN/search.json"`. More in the same call: `--check "<employer>"` for the full check before a first hiring step, `--prepare <id>` for a fit the person wants although it lacks something.
+1. `screen.py start "$RUN/screen" --search "$RUN/search.json"`. More in the same call: `--check "<employer>"` for the full check before a first hiring step, `--prepare <id>` for any job of the records the person asks for: a fit that lacks something, one only just added, one a check had left out.
 2. Exit 3: something waits, and it says what.
    - **Tasks.** With the Workflow tool, run `$RUN/screen/run.js`, then `screen.py next "$RUN/screen" --journal <its journal>`. Without it, hand each file of `tasks/` to an agent, several side by side: "Do the task in <file>." The file names the model and where its answer goes; an agent that reads the web only for the tasks that say so. Then `screen.py next "$RUN/screen"`.
    - **Texts.** `texts/texts.tsv` lists postings nobody read, `texts/ask.md` says how to read one. About 25 lines to an agent. On the person's computer, what is still missing then goes to a `cenk-jobs:reader` in their Chrome. Then `next`. What nobody could read goes on as unread; after a second run the person is asked.

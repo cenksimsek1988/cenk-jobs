@@ -4,7 +4,9 @@ employer.py check <name> ...                      what the records and the perso
 employer.py check --file <search file> [--record] the employers of a search, a line for each that needs a look;
                                                   --record: the jobs of the excluded ones end as excluded
 employer.py record <name> <category> flagged|clear|unknown [level=direct|indirect|undecided] [fact=] [source=<link>]
-employer.py own <name> <category> direct|indirect|none [why=]      a finding held against the person's own notes
+employer.py own <name> <category> direct|indirect|none [why=] [excluded=yes]
+                                                  a finding held against the person's own notes; excluded=yes:
+                                                  their words exclude such an employer
 employer.py decide <name> exclude|allow [<category>] [--group]     the person's word; --group: its units too
 employer.py alias <saved name> <other name> [--not]                one employer under two names, or two employers
 employer.py limit <name> <most> [<days>]          the employer's own limit on applications; 0 takes it away
@@ -102,8 +104,9 @@ def record(rec, a):
 
 def own(rec, a):
     book = employers.of(rec)
-    book.second_check(a.name, in_rules(book, a.category), a.level, pairs(a.words, ("why",)).get("why", ""))
-    return [f"{a.name}: {a.category} is {a.level} by the person's rules"]
+    more = pairs(a.words, ("why", "excluded"))
+    book.second_check(a.name, in_rules(book, a.category), a.level, more.get("why", ""), more.get("excluded") == "yes")
+    return [f"{a.name}: {a.category} is {a.level} by the person's rules: {book.judge(a.name)['verdict']}"]
 
 
 def decide(rec, a):

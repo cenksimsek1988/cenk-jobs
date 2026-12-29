@@ -7,7 +7,8 @@ dashboard.py check                                   whether the published pages
 --calendar: the calendar's events for the next 60 days, as Google Calendar's list_events answers (JSON), or one line
 an event: id<TAB>title<TAB>start<TAB>color id<TAB>job id. The job-search ones are kept for the next render.
 
-What the dashboard shows is worked out in dashboard_data.py, what the Questions page shows in questions.py.
+What the dashboard shows is worked out in dashboard_data.py, what the Questions page shows in questions.py: codes and
+values, whose words are in templates/texts/<PAGE_LANGUAGE>.json.
 """
 
 import argparse
@@ -21,10 +22,11 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_data
 import jsenv
+import page_texts
 import questions
+import settings
 import store
 
-TEMPLATES = jsenv.SCRIPTS.parent / "templates"
 EVENT_COLOR, EVENT_PREFIX = "3", "Job search ·"  # how the search's events look in Google Calendar (3: Grape)
 LINKS = {"dashboard": "DASHBOARD_URL", "questions": "QUESTIONS_PAGE"}  # each page and the setting that holds its link
 
@@ -106,7 +108,7 @@ def calendar(rec, given=None):
 
 
 def event_row(event):
-    """An event as the page has it. A call's place is its link: the page says "Video call" then."""
+    """An event as the page has it. A call's place is its link: "call" says so, and the page names it."""
     place, call = event.get("location", ""), event.get("conferenceUrl") or event.get("hangoutLink") or ""
     if re.fullmatch(r"https?://\S+", place.strip()):
         place, call = "", call or place.strip()
@@ -116,7 +118,8 @@ def event_row(event):
         "title": event.get("summary", "").removeprefix(EVENT_PREFIX).strip(),
         "start": moment(event["start"]),
         "end": moment(event.get("end", {})),
-        "where": place or ("Video call" if call else ""),
+        "where": place,
+        "call": bool(call and not place),
         "link": call or event.get("htmlLink", ""),
         "job": tag[1] if tag else "",
     }
@@ -125,18 +128,16 @@ def event_row(event):
 # --- the pages ---
 
 
-def html_of(page, data):
-    """A page with its data inside. Every "<" of the data is escaped, so no text of a posting can end its block."""
-    text = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")).replace("<", "\\u003c")
-    template = (TEMPLATES / page / "index.html").read_text(encoding="utf-8")
-    return template.replace("{{DATA}}", text)
+def html_of(env, page, data):
+    """A page in the person's language, with its data inside."""
+    return page_texts.fill(page, settings.value(env, "PAGE_LANGUAGE"), DATA=page_texts.in_script(data))
 
 
-def digest(page, data):
+def digest(env, page, data):
     """A page's fingerprint, whatever the hour it is made at."""
     if page == "dashboard":
         data = {**data, "meta": {**data["meta"], "generated": ""}}
-    return hashlib.sha256(html_of(page, data).encode("utf-8")).hexdigest()
+    return hashlib.sha256(html_of(env, page, data).encode("utf-8")).hexdigest()
 
 
 def both(env, now, given=None):
@@ -155,15 +156,15 @@ def on_the_page(env):
 def behind(env):
     """The published pages that no longer say what the records say."""
     made, held = both(env, datetime.datetime.now()), on_the_page(env)
-    return [page for page, data in made.items() if env.get(LINKS[page]) and held.get(page) != digest(page, data)]
+    return [page for page, data in made.items() if env.get(LINKS[page]) and held.get(page) != digest(env, page, data)]
 
 
 def render(env, folder, now, given):
     made, held, marks = both(env, now, given), on_the_page(env), {}
     for page, data in made.items():
         path = os.path.abspath(os.path.join(folder, page, "index.html"))
-        store.write_file(path, html_of(page, data))
-        marks[page] = digest(page, data)
+        store.write_file(path, html_of(env, page, data))
+        marks[page] = digest(env, page, data)
         link = env.get(LINKS[page])
         if link and held.get(page) == marks[page]:
             print(f"unchanged: {page}")

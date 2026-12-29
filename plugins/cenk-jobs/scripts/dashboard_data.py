@@ -1,7 +1,8 @@
 """What the dashboard shows, worked out of the records (a library): of(rec, now, events) -> {name: rows}.
 
 The page itself decides what depends on the reader's day: what is late, urgent or tomorrow. A row says only what the
-records say. Pay figures never go into a page.
+records say: their own texts as they are, everything else as a code or a page_texts.message, which the page puts into
+the person's language. Pay figures never go into a page.
 """
 
 import datetime
@@ -17,28 +18,16 @@ import offers
 import questions
 import runlog
 import settings
+from page_texts import message
 from privacy import no_pay
 
-STAGES = {  # model.stage in the page's words
-    "approved": "Moving forward",
-    "pending": "Waiting for reply",
-    "no-answer": "No answer",
-    "rejected": "Rejected",
-    "closed": "Closed",
-    "declined": "Declined",
-}
-HELD, NOT_SENT = "Waiting after a step", "Not sent"
-STAGE_ORDER = [STAGES["approved"], HELD, *list(STAGES.values())[1:], NOT_SENT]
+HELD, NOT_SENT = "held", "not-sent"  # approved with nothing ahead; and what model.stage has no word for
+STAGE_ORDER = ["approved", HELD, "pending", "no-answer", "rejected", "closed", "declined", NOT_SENT]
 IDLE_DAYS = 7  # a process with nothing ahead and no step held in these days waits for the employer
 CHECK_DAYS = 3  # a sign-in checked longer ago may have ended
 TASK_KINDS = {"sign-in": "click", "sign-up": "click", "ai-interview": "task", "test": "task"}  # else "todo"
 ORDER = ("urgent", "working", "task", "click", "todo", "info", "queued")  # of the kinds of things to do
-RECONNECT = {
-    "needs-reconnect": "Reconnect",
-    "blocked": "Clear the check on",
-    "needs-sign-up": "Create an account on",
-    "expired": "Sign in again to",
-}
+RECONNECT = ("needs-reconnect", "blocked", "needs-sign-up", "expired")  # what to do has words of its own
 
 
 def of(rec, now, events):
@@ -52,7 +41,7 @@ def of(rec, now, events):
         "meta": {
             "generated": now.strftime("%Y-%m-%d %H:%M"),
             "mail": minute(mail),
-            "run": run_line(rec.env, log),
+            "run": last_run(rec.env, log),
             "unfinished": is_unfinished(log),
             "questions": rec.env.get("QUESTIONS_PAGE", ""),
         },
@@ -72,6 +61,14 @@ def of(rec, now, events):
 def short(text, n=220):
     text = no_pay(re.sub(r"\s+", " ", str(text or "")).strip())
     return text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + "…"
+
+
+def after(words, text):
+    """A text that is shown behind these words, all of it hidden when they make a figure in it a pay. Example: after
+    "pay", "58000 to 62000"."""
+    alone = no_pay(words) + no_pay(text)  # uncut: a figure that the cut drops still counts
+    seen = no_pay(f"{words}: {text}").count("[private]") > alone.count("[private]")
+    return "[private]" if seen else short(text, 120)
 
 
 def plural(n, word):
@@ -105,7 +102,7 @@ def steps_of(rec):
 
 
 def _step_row(job_id, n, step, over, also):
-    state = model.step_end(step)
+    state = model.step_end(step).replace(" ", "-")
     if not state:
         has_day = step.get("date") or step.get("due")
         state = "ended" if over else "proposed" if step.get("proposed") or not has_day else "upcoming"
@@ -124,8 +121,9 @@ def _add_wait(rows, job_id, waits):
     if held:
         held[-1].update(wait)
     else:
-        rows.append({"key": f"{job_id}#wait", "app": job_id, "step": "Waiting: " + wait["awaits"], "kind": "",
-                     "date": wait["since"], "due": "", "done": "", "state": "waiting", "also": [], **wait})  # fmt: skip
+        name = message("step.waiting", what=wait["awaits"])
+        rows.append({"key": f"{job_id}#wait", "app": job_id, "step": name, "kind": "", "date": wait["since"],
+                     "due": "", "done": "", "state": "waiting", "also": [], **wait})  # fmt: skip
 
 
 # --- the applications ---
@@ -138,7 +136,6 @@ def applications(rec, steps):
         if not sent and (not model.is_open(job) or book.excluded(job["employer"])):
             continue
         stage = stage_of(rec, job_id, steps) if sent else NOT_SENT
-        warnings = [f"{w['label']} ({w['level']}): {w['fact']}" for w in book.asks(job["employer"], "warn")[:2]]
         rows.append(
             {
                 "id": job_id,
@@ -146,16 +143,22 @@ def applications(rec, steps):
                 "company": no_pay(job["employer"]),
                 "role": no_pay(job["title"]),
                 "applied": job["applied"] if sent else "",
-                "where": no_pay(", ".join(filter(None, (job.get("location"), job.get("mode"))))),
+                "where": no_pay(job.get("location")),
+                "mode": no_pay(job.get("mode")),
                 "cv": cv_of(job),
-                "status": short(status_of(rec, job_id, job, stage), 160),
+                "status": status_of(rec, job_id, job, stage),
                 "again": first_of.get(job_id, ""),
                 "ended": sent and bool(model.over(rec.all, job_id)[0]),
                 "folder": no_pay(os.path.basename(folders.folder(rec.env, job_id, job))),
-                "warn": "; ".join(short(w, 150) for w in warnings),
+                "warn": [warning(w) for w in book.asks(job["employer"], "warn")[:2]],
             }
         )
     return sorted(rows, key=lambda row: (STAGE_ORDER.index(row["stage"]), row["applied"], row["id"]))
+
+
+def warning(finding):
+    label, level = no_pay(finding["label"]), message(f"level.{finding['level']}")
+    return message("warning", label=label, level=level, fact=after(finding["label"], finding["fact"]))
 
 
 def cv_of(job):
@@ -165,35 +168,33 @@ def cv_of(job):
 
 
 def stage_of(rec, job_id, steps):
-    """The page's word for where an application stands: a process with nothing ahead waits after its step."""
+    """Where a sent application stands: a process with nothing ahead waits after its step (HELD)."""
     stage = model.stage(rec.all, job_id)
     if stage != "approved":
-        return STAGES[stage]
+        return stage
     limit = (datetime.date.today() - datetime.timedelta(IDLE_DAYS)).isoformat()
     mine = [s for s in steps if s["app"] == job_id or job_id in s["also"]]
     ahead = any(s["state"] in ("upcoming", "proposed") for s in mine)
     just_held = any(s["state"] == "done" and s["done"] >= limit for s in mine)
-    return STAGES["approved"] if ahead or just_held else HELD
+    return stage if ahead or just_held else HELD
 
 
 def status_of(rec, job_id, job, stage):
     """Where an application stands, in a sentence."""
     if stage == NOT_SENT:
-        waits = (job.get("waits_on") or {}).get("what")
-        return f"not sent: {waits or job.get('note') or 'not prepared yet'}"
-    if stage == STAGES["approved"]:
-        return "moving forward"
-    if stage == HELD:
-        return "waiting for the employer after a step"
-    if stage == STAGES["pending"]:
-        return "sent, waiting for a reply"
-    if stage == STAGES["no-answer"]:
-        return f"sent, no answer for {model.NO_ANSWER_DAYS} days (last word {model.last_word(rec.all, job_id)})"
+        why = (job.get("waits_on") or {}).get("what") or job.get("note")
+        return message("status.not-sent", why=short(why, 145)) if why else message("status.not-prepared")
+    if stage == "no-answer":
+        return message("status.no-answer", n=model.NO_ANSWER_DAYS, day={"day": model.last_word(rec.all, job_id)})
+    if stage in ("approved", HELD, "pending"):
+        return message(f"status.{stage}")
     outcome = model.holder(rec.all, job_id)["outcome"]
-    how = f"{outcome['kind']} on {outcome['date']}"
-    if stage == STAGES["declined"]:
-        how = f"declined by you on {outcome['date']} ({outcome.get('why', 'other')})"
-    return f"{how}: {outcome['reason']}" if outcome.get("reason") else how
+    how = message(f"status.{stage}", day={"day": outcome["date"]})
+    why = outcome.get("why") if outcome.get("why") in model.WHY else "other"
+    if stage == "declined":
+        how["values"]["why"] = message(f"why.{why}")
+    reason = after(why, outcome.get("reason"))
+    return message("status.reason", what=how, reason=reason) if reason else how
 
 
 # --- the sign-ins ---
@@ -249,7 +250,8 @@ def actions(rec, apps, steps, logins):
 
 
 def _row(key, kind, text, app="", **more):
-    return {"key": key, "kind": kind, "text": short(text, 240), "app": app, **{k: v for k, v in more.items() if v}}
+    text = text if isinstance(text, dict) else short(text, 240)
+    return {"key": key, "kind": kind, "text": text, "app": app, **{k: v for k, v in more.items() if v}}
 
 
 def _link(rec, job_id):
@@ -300,8 +302,8 @@ def _todo_rows(rec, busy):
         if job.get("waits_on") and job_id not in busy and job["status"] != "account-needed":
             busy.add(job_id)
             wait = job["waits_on"]
-            rows.append(_row(f"{job_id}:wait", "todo", "Waits on you: " + wait["what"], job_id,
-                             link=_link(rec, job_id), since=wait["since"]))  # fmt: skip
+            rows.append(_row(f"{job_id}:wait", "todo", message("action.waits", what=short(wait["what"])),
+                             job_id, link=_link(rec, job_id), since=wait["since"]))  # fmt: skip
     return rows
 
 
@@ -318,23 +320,24 @@ def _step_rows(rec, steps, dated):
 
 
 def _login_row(rec, login, waiting):
-    text = f"{RECONNECT.get(login['status'], 'Sign in to')} {login['name']}"
+    what = login["status"] if login["status"] in RECONNECT else "sign-in"
+    text = message(f"action.{what}", name=no_pay(login["name"]))
     if login["jobs"]:
-        text += f" ({plural(login['jobs'], 'application')} on it), then tell Claude"
+        text = message("action.waited-for", what=text, n=login["jobs"])
     if login["fix"]:
-        text += f": {login['fix']}"
+        text = message("action.fix", what=text, fix=login["fix"])
     return _row(f"login:{login['id']}", "click", text, login=login["id"], link=login["link"],
                 since=login["checked"][:10], ends=_first_end(rec, waiting))  # fmt: skip
 
 
 def _claudes_rows(rec, logins, waits, busy, known):
     """The open jobs nobody has to do anything for, one row for each reason."""
-    groups = []  # (key, job ids, what is said of them)
+    groups = []  # (the row's key, job ids, the text's code, its values)
     for site, ids in sorted(waits.items()):
         if site not in logins:
-            groups.append((f"site:{site}", ids, f"on a site with no sign-in on record ({site}): Claude looks it up"))
+            groups.append((f"site:{site}", ids, "no-login", {"site": no_pay(site)}))
         elif logins[site]["status"] in sign_ins.OK:
-            groups.append((f"ready:{site}", ids, f"ready to send: {logins[site]['name']} is signed in"))
+            groups.append((f"ready:{site}", ids, "signed-in", {"site": no_pay(logins[site]["name"])}))
     to_send, unread, new = [], [], []
     for job_id, job in rec.jobs.items():
         if job["status"] == "to-apply":
@@ -343,14 +346,13 @@ def _claudes_rows(rec, logins, waits, busy, known):
             unread.append(job_id)
         elif job["status"] in ("found", "pending"):
             new.append(job_id)
-    groups += [("send", to_send, "prepared, to send"), ("unread", unread, "not read in full yet"),
-               ("new", new, "found, to screen or prepare")]  # fmt: skip
+    groups += [("send", to_send, "send", {}), ("unread", unread, "unread", {}), ("new", new, "new", {})]
     rows = []
-    for key, ids, said in groups:
+    for key, ids, code, values in groups:
         ids = [i for i in ids if i not in busy]
         shown = [i for i in ids if i in known]
         if ids:
-            text = f"{plural(len(ids), 'application')} {said}"
+            text = message(f"queued.{code}", n=len(ids), **values)
             rows.append(_row(f"queued:{key}", "queued", text, (*shown, "")[0], apps=shown))
     return rows
 
@@ -373,7 +375,7 @@ def exclusions(rec):
             said = outcome.get("reason") or job.get("note", "").removeprefix("employer excluded: ")
             row["note"] = row["note"] or said
     out = [_exclusion(book, name, **row) for name, row in rows.items()]
-    return sorted(out, key=lambda row: (row["how"] != "Withdrawn", row["employer"].lower()))
+    return sorted(out, key=lambda row: (not row["withdrew"], row["employer"].lower()))
 
 
 def _exclusion(book, name, jobs, left, note):
@@ -382,21 +384,17 @@ def _exclusion(book, name, jobs, left, note):
     since = [d["date"] for d in reasons.by_person] or [f["checked"] for f in reasons.findings]
     since = since or [d["date"] for d in reasons.when_screened]
     facts = " · ".join(f["fact"] for f in reasons.findings if f.get("fact"))
-    if reasons.by_person:
-        by = "your decision"
-    else:
-        by = "your rules" if reasons.by_rule else "when screened"
-    row = {
-        "employer": name + (" and its group" if book.entry(name).get("group") else ""),
-        "how": "Withdrawn" if left else "Excluded",
-        "by": by,
-        "why": "; ".join(reasons.labels) or "by your rules when the job was screened",
-        "fact": facts or note or "No finding recorded yet: Claude checks it at the next run.",
-        "source": next((f["source"] for f in reasons.findings if f["source"]), ""),
+    return {
+        "employer": no_pay(name),
+        "group": bool(book.entry(name).get("group")),
+        "withdrew": left,
+        "by": "decision" if reasons.by_person else "rules" if reasons.by_rule else "screening",
+        "why": [{**row, "label": no_pay(row["label"])} for row in reasons.labels],
+        "fact": no_pay(facts or note),
+        "source": no_pay(next((f["source"] for f in reasons.findings if f["source"]), "")),
         "since": max(since, default=""),
-        "jobs": "; ".join(jobs[:5]) + (f" and {len(jobs) - 5} more" if len(jobs) > 5 else ""),
+        "jobs": [no_pay(job) for job in jobs],
     }
-    return {key: no_pay(value) for key, value in row.items()}
 
 
 # --- the runs ---
@@ -408,21 +406,15 @@ def is_unfinished(log):
     return bool(last) and last["result"] != "ok" and not runlog.open_run(log)
 
 
-def run_line(env, log):
-    """The last run and the next one, in one line."""
-    days = settings.value(env, "SEARCH_DAYS")
-    after = f"Next: {'every day' if days == 'daily' else days} at {settings.value(env, 'SEARCH_TIME')}."
-    if days == "none":
-        after = "No run scheduled."
-    last = runlog.last_run(log)
-    if not last:
-        return "No run recorded yet. " + after
-    n = len(runlog.problems(log))
-    problems = f", {plural(n, 'problem')}" if n else ""
-    if last["result"] == "started":
-        state = "still running when this page was made" if runlog.open_run(log) else "no end recorded"
-        return f"Last run started {minute(last['time'])}: {state}{problems}. {after}"
-    word = "finished" if last["result"] == "ok" else last["result"]
-    began, ended = runlog.starts(log)[-1:], minute(last["time"])
-    when = f"{minute(began[0])} to {ended[11:]}" if began else f"ended {ended}"
-    return f"Last run {when}: {word}{problems}. {after}"
+def last_run(env, log):
+    """How the last run went, and when the next one is. state: "" before the first, running or no-end for one that was
+    started alone, else its result."""
+    last, began = runlog.last_run(log), runlog.starts(log)[-1:]
+    out = {"days": settings.value(env, "SEARCH_DAYS"), "time": settings.value(env, "SEARCH_TIME"), "state": ""}
+    if last:
+        started = last["result"] == "started"
+        unended = "running" if runlog.open_run(log) else "no-end"
+        out["state"] = unended if started else last["result"]
+        out["began"] = minute(began[0]) if began else ""
+        out["ended"] = "" if started else minute(last["time"])
+    return out
