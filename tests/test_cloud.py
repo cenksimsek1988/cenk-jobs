@@ -120,6 +120,8 @@ def bases(tmp_path):
     git("clone", "-q", "--bare", "--no-local", CENK_BASE, hub / "cenk-base")
     git("-C", hub / "cenk-base", "config", "uploadpack.allowAnySHA1InWant", "true")
     git("-C", hub / "cenk-base", "fetch", "-q", CENK_BASE, f"+{known}:refs/heads/known")
+    if git("-C", hub / "cenk-base", "for-each-ref", "refs/heads/stable"):  # a checkout of it brings its own
+        git("-C", hub / "cenk-base", "update-ref", "-d", "refs/heads/stable")
     git("clone", "-q", "-b", "known", hub / "cenk-base", work)
 
     def commit(change=lambda folder: None):
