@@ -2,8 +2,10 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
+import sys
 
 import home as jane
 import pytest
@@ -25,8 +27,8 @@ def shared(tmp_path):
 
 @pytest.fixture
 def start(shared, tmp_path):
-    def run(code=0, work="work"):
-        env = {**os.environ, "WORK_DIR": str(tmp_path / work), "SAVE_WAIT": "0", "CENK_BASE": CENK_BASE}
+    def run(code=0, work="work", env=None):
+        env = {**os.environ, "WORK_DIR": str(tmp_path / work), "SAVE_WAIT": "0", "CENK_BASE": CENK_BASE, **(env or {})}
         done = subprocess.run(["sh", str(CLOUD / "start.sh"), str(shared)], capture_output=True, text=True, env=env)
         assert done.returncode == code, done.stdout + done.stderr
         return done.stdout
@@ -96,6 +98,74 @@ def test_a_folder_that_is_no_runs_is_left_alone(start, tmp_path):
     (tmp_path / "mine" / "a.txt").write_text("keep")
     start(code=1, work="mine")
     assert (tmp_path / "mine" / "a.txt").read_text() == "keep"
+
+
+# --- the cenk-base a run takes ---
+
+
+@pytest.fixture
+def bases(tmp_path):
+    """The commit start.sh falls back to, and a stand-in for GitHub: commit(change) makes a new "stable" there."""
+    known = re.search(r"for ref in stable (\w+)", (CLOUD / "start.sh").read_text(encoding="utf-8"))[1]
+    hub, work = tmp_path / "hub", tmp_path / "base"
+
+    def git(*args):
+        user = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        return subprocess.run(
+            ["git", *user, *map(str, args)], capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    if subprocess.run(["git", "-C", CENK_BASE, "cat-file", "-e", known], capture_output=True).returncode:
+        pytest.skip("this cenk-base is no repository with the commit of cloud/start.sh")
+    git("clone", "-q", "--bare", "--no-local", CENK_BASE, hub / "cenk-base")
+    git("-C", hub / "cenk-base", "config", "uploadpack.allowAnySHA1InWant", "true")
+    git("-C", hub / "cenk-base", "fetch", "-q", CENK_BASE, f"+{known}:refs/heads/known")
+    if git("-C", hub / "cenk-base", "for-each-ref", "refs/heads/stable"):  # a checkout of it brings its own
+        git("-C", hub / "cenk-base", "update-ref", "-d", "refs/heads/stable")
+    git("clone", "-q", "-b", "known", hub / "cenk-base", work)
+
+    def commit(change=lambda folder: None):
+        change(work)
+        git("-C", work, "commit", "-qam", "x", "--allow-empty")
+        git("-C", work, "push", "-q", "-f", "origin", "HEAD:refs/heads/stable")
+        return git("-C", work, "rev-parse", "HEAD")
+
+    config = tmp_path / "gitconfig"
+    config.write_text(f'[url "file://{hub}/"]\n\tinsteadOf = https://github.com/cenksimsek1988/\n')
+    return known, commit, {"GIT_CONFIG_GLOBAL": str(config), "CENK_BASE": ""}
+
+
+def used(tmp_path):
+    folder = tmp_path / "work" / "cenk-base"
+    return subprocess.run(["git", "-C", folder, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+
+def test_the_cenk_base_these_tests_run_with_fits(tmp_path):
+    def fits(base):
+        return subprocess.run([sys.executable, "-I", CLOUD / "base_fits.py", base], capture_output=True, text=True)
+
+    assert fits(CENK_BASE).returncode == 0
+    assert "no rules/common.md" in fits(tmp_path).stderr
+
+
+def test_a_run_takes_the_newest_cenk_base(start, bases, tmp_path):
+    known, commit, env = bases
+    newest = commit()
+    assert "NOTE" not in start(env=env)
+    assert used(tmp_path) == newest != known
+
+
+def test_a_cenk_base_that_does_not_fit_is_left_for_the_one_that_does(start, bases, tmp_path):
+    known, commit, env = bases
+    commit(lambda folder: (folder / "lib" / "profile.py").write_text("raise SystemExit('renamed')\n"))
+    assert "NOTE: cenk-base stable not used" in start(env=env)
+    assert used(tmp_path) == known
+
+
+def test_without_a_stable_one_the_known_one_is_used(start, bases, tmp_path):
+    known, _, env = bases
+    assert "cannot be fetched" in start(env=env)
+    assert used(tmp_path) == known
 
 
 # --- what goes to the person's computer and comes back ---

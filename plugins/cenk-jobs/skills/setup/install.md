@@ -13,4 +13,4 @@
 - A command with `sudo` or an administrator's window is the person's to run: give them the line.
 - A new program is found only by a session started after the install.
 - **Claude in Chrome** is the extension that lets Claude work in the person's Chrome: they add it from the Chrome Web Store, pin it, and sign in with the account they use for Claude. Chrome asks them for each new site.
-- **cenk-base** is the plugin that keeps the profile. It comes with cenk-jobs; "cenk-base cannot be used" means: `/plugin install cenk-base@cenk`, then a new session.
+- **cenk-base** is the plugin that keeps the profile. It comes with cenk-jobs; "cenk-base cannot be used" means: `/plugin install cenk-base@cenk`, then a new session. There but without `rules/common.md`, it is older than 0.8.0: `/plugin update cenk-base@cenk`.

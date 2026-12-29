@@ -22,4 +22,6 @@
 
 **The profile is another plugin.** Name, contact and permissions are the person's, not the job search's, and other plugins need them too. cenk-base keeps them and checks each setting against a list.
 
+**A run takes the newest cenk-base, but only one that fits.** cenk-base moves its branch `stable` only after this plugin's tests passed with it, and a run tries it on a made-up profile before using it. Otherwise it takes a fixed commit: a change over there may be late, but it never stops a run.
+
 **Some boxes are never ticked, whatever the settings say.** Signatures, terms and declarations bind the person. A program that ticks them can only be wrong in a way that hurts somebody else. The form is handed over at that step.
