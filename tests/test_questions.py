@@ -110,4 +110,6 @@ def test_a_question_asked_again_shows_the_answer_before(home, cli, ask):
     cli("questions.py", "answer", question, "No")
     ask("fact", "Would you move?", "key=relocation", "--replace")
     cli("dashboard.py", "render", home / "out")
-    assert "No, 20" in (home / "out" / "questions" / "index.html").read_text(encoding="utf-8")
+    assert '"earlier":{"answer":"No","date":"20' in (home / "out" / "questions" / "index.html").read_text(
+        encoding="utf-8"
+    )

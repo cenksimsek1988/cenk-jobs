@@ -14,7 +14,7 @@ Once, after the last change of a turn or a run, not after each command (`the pag
 
 ## A new page
 
-When a line says `a new page`: publish it without a link, titled "cenk-jobs · Job applications" or "cenk-jobs · Questions for you", icon `chart` or `question`. Write its link down: `settings.py set DASHBOARD_URL=<link>` or `QUESTIONS_PAGE=<link>`.
+When a line says `a new page`: publish it without a link, titled as its `<title>` says, icon `chart` or `question`. Write its link down: `settings.py set DASHBOARD_URL=<link>` or `QUESTIONS_PAGE=<link>`.
 
 The Questions page needs three capabilities, declared once with the artifact tools: `{"db": {"rules": [{"path": "answers", "read": "owner", "write": "owner"}]}, "comments": {}, "user": {}}`. They stay when it is published again. The dashboard needs none.
 
@@ -22,6 +22,7 @@ Render, publish and note the pages once more, so that each shows the other's lin
 
 ## What to say about them
 
-- Use the page's own words: the tabs Overview, For you, Applications and More.
+- Use the page's own words, in the language the page is in (`PAGE_LANGUAGE`). Its tabs: Overview, For you, Applications and More; in Turkish Özet, Senin için, Başvurular and Diğer. Every other word: `templates/texts/en.json`, `tr.json`.
+- The person wants the pages in another of these languages: `settings.py set PAGE_LANGUAGE=tr`, then refresh. What the records hold (questions, to-dos, notes) stays in English on them.
 - Neither page holds a pay figure.
 - The dashboard lists the excluded employers and why, which shows the person's views. Say so before they share it.

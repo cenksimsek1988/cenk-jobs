@@ -11,7 +11,6 @@ import html
 import os
 import pathlib
 import re
-import string
 import subprocess
 import sys
 
@@ -20,9 +19,9 @@ import documents
 import folders
 import jsenv
 import model
+import page_texts
+import settings
 import store
-
-TEMPLATE = jsenv.SCRIPTS.parent / "templates" / "cheat-sheet" / "index.html"
 
 
 def next_step(steps):
@@ -47,19 +46,22 @@ def rich(text):
     return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(text))
 
 
-def page_of(employer, step, blocks, columns):
-    when = f"{step.get('date', '')} {step.get('time', '')}".strip()
+def page_of(employer, step, blocks, columns, language):
+    day = html.escape(step.get("date") or "")
+    when = f'<time id="day" datetime="{day}">{day}</time> ' if day else ""  # the page writes it in its language
+    when += html.escape(step.get("time") or "")
     link = str(step.get("link") or "")
-    top = f"<b>{html.escape(step['name'])}</b><span>{html.escape(employer)}</span><span>{html.escape(when)}</span>"
+    top = f"<b>{html.escape(step['name'])}</b><span>{html.escape(employer)}</span><span>{when}</span>"
     if re.match(r"https?://", link):
         top += f'<a href="{html.escape(link)}" rel="noopener noreferrer">{html.escape(link)}</a>'
-    parts = {
-        "title": html.escape(f"{employer} - {step['name']}"),
-        "columns": columns,
-        "top": top,
-        "blocks": "\n".join(block_html(title, lines) for title, lines in blocks),
-    }
-    return string.Template(TEMPLATE.read_text(encoding="utf-8")).substitute(parts)
+    return page_texts.fill(
+        "cheat-sheet",
+        language,
+        TITLE=html.escape(f"{employer} - {step['name']}"),
+        COLUMNS=str(columns),
+        TOP=top,
+        BLOCKS="\n".join(block_html(title, lines) for title, lines in blocks),
+    )
 
 
 def block_html(title, lines):
@@ -92,7 +94,8 @@ def main(argv):
     if not blocks:
         sys.exit(f"no keywords.md for step {n} of {args.job}: /cenk-jobs:prepare writes it into the step's folder")
     out = source.with_name("cheat-sheet-wide.html")
-    store.write_file(str(out), page_of(job["employer"], steps[n - 1], blocks, args.columns))
+    language = settings.value(env, "PAGE_LANGUAGE")
+    store.write_file(str(out), page_of(job["employer"], steps[n - 1], blocks, args.columns, language))
     print(out)
     if args.open:
         chrome = documents.chrome(env)

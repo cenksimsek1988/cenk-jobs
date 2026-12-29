@@ -99,7 +99,7 @@ class Exclusion(typing.NamedTuple):
     by_person: list  # the person's own decisions
     by_rule: bool  # a finding their rules exclude
     when_screened: list  # the decisions of a screen, which named no finding
-    labels: list  # the categories in words. Example: "Defence industry (indirect)"
+    labels: list  # {label, level} of the categories. level: "" for a direct tie, or one that no finding shows
     findings: list  # {fact, source, checked} of those categories
 
 
@@ -269,11 +269,12 @@ class Book:
         ruled = [f["category"] for f in seen["findings"] if f["act"] == "exclude"]
         flagged = [category for category, check in seen["checks"].items() if counts(check)]
         named = [d["category"] for d in by_person if d.get("category")] or ruled or flagged
-        words = {"indirect": " (indirect)", "undecided": " (level undecided)", "none": " (not a tie by your rules)"}
         labels, findings = [], []
         for category in dict.fromkeys(named):
             check = seen["checks"].get(category, {})
-            labels.append(self.label(category) + words.get(level_of(check), ""))
+            level = level_of(check)
+            level = level if level in ("indirect", "undecided", "none") else ""
+            labels.append({"label": self.label(category), "level": level})
             if check:
                 source = link_in(check.get("source_url"))
                 findings.append({"fact": check.get("fact", ""), "source": source, "checked": check["checked"]})
