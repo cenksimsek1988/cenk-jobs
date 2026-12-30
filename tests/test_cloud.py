@@ -162,6 +162,20 @@ def test_a_cenk_base_that_does_not_fit_is_left_for_the_one_that_does(start, base
     assert used(tmp_path) == known
 
 
+@pytest.mark.parametrize("fits", [True, False])
+def test_the_sessions_own_cenk_base_is_tried_too(start, bases, tmp_path, fits):
+    _, commit, env = bases
+    commit()
+    own = tmp_path / "own"
+    shutil.copytree(CENK_BASE, own, ignore=shutil.ignore_patterns(".git"))
+    if not fits:
+        (own / "lib" / "profile.py").write_text("raise SystemExit('renamed')\n")
+    said = start(env={**env, "CENK_BASE": str(own)})
+    assert (f"NOTE: cenk-base {own} not used" in said) is not fits
+    taken = own if fits else tmp_path / "work" / "cenk-base"
+    assert f"CENK_BASE={taken} " in (tmp_path / "work" / "run.env").read_text()
+
+
 def test_without_a_stable_one_the_known_one_is_used(start, bases, tmp_path):
     known, _, env = bases
     assert "cannot be fetched" in start(env=env)

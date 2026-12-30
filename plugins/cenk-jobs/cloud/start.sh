@@ -25,7 +25,11 @@ if [ -f "$W/before.sha" ] && [ ! -f "$W/saved" ]; then  # a run that broke off: 
 fi
 rm -rf "$W"; mkdir -p "$W/home"; : >"$W/run.env"
 PY=$(command -v python3 || command -v python)
+# The session's own cenk-base plugin sets CENK_BASE by itself, to whatever version it is: tried like any other.
 B=${CENK_BASE:-}
+if [ -f "$B/lib/profile.py" ] && ! why=$("$PY" -I "$C/base_fits.py" "$B" 2>&1); then
+    echo "NOTE: cenk-base $B not used: $why"; B=
+fi
 if [ ! -f "$B/lib/profile.py" ]; then
     # "stable" is the newest cenk-base this plugin's tests passed with. One that does not fit all the same, or cannot be
     # fetched, stops no run: then the commit below, known to fit.
@@ -38,7 +42,7 @@ if [ ! -f "$B/lib/profile.py" ]; then
         echo "NOTE: cenk-base $ref not used: $why"
     done
 fi
-[ -f "$B/lib/profile.py" ] || { echo "STOP: cenk-base not found: set CENK_BASE to its folder"; exit 1; }
+[ -f "$B/lib/profile.py" ] || { echo "STOP: no cenk-base that fits: set CENK_BASE to a newer one's folder, or try again with network"; exit 1; }
 if [ -f "$CLOUD/python-libs.tgz" ]; then
     tar -xzf "$CLOUD/python-libs.tgz" -C "$W"
     "$PY" -m venv --without-pip "$W/venv"

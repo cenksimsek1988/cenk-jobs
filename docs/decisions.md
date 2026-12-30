@@ -16,12 +16,12 @@
 
 **LinkedIn is read in the browser only.** A script that calls it is blocked quickly and breaks its rules. An agent reads a few pages in the person's own Chrome, slowly. Whatever a run does not reach waits for the next one.
 
-**No screenshots.** A page as text costs a fraction of a picture and shows no more than needed. A hook refuses screenshots in the job-search folder, because a sentence in a prompt was not enough.
+**No screenshots.** A page as text costs a fraction of a picture and shows no more than needed. A hook refuses screenshots in the job-search folder, because a sentence in a prompt was not enough. A run without the person's computer starts in an empty folder, so there an open run is the sign; its cloud browser may still picture one part of a page, which a check the person allowed needs.
 
 **Two pages instead of an app.** The pages are drawn from the records and can be thrown away. The only thing that comes back is an answer on the Questions page. A click there is an answer; typed text is read by Claude first.
 
 **The profile is another plugin.** Name, contact and permissions are the person's, not the job search's, and other plugins need them too. cenk-base keeps them and checks each setting against a list.
 
-**A run takes the newest cenk-base, but only one that fits.** cenk-base moves its branch `stable` only after this plugin's tests passed with it, and a run tries it on a made-up profile before using it. Otherwise it takes a fixed commit: a change over there may be late, but it never stops a run.
+**A run takes the newest cenk-base, but only one that fits.** cenk-base moves its branch `stable` only after this plugin's tests passed with it, and a run tries it on a made-up profile before using it, the session's own copy (`CENK_BASE`) too. Otherwise it takes a fixed commit: a change over there may be late, but it never stops a run.
 
 **Some boxes are never ticked, whatever the settings say.** Signatures, terms and declarations bind the person. A program that ticks them can only be wrong in a way that hurts somebody else. The form is handed over at that step.

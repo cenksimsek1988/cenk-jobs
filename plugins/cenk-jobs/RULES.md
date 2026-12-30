@@ -44,4 +44,4 @@ Look it up before you ask: `career.py answers notice_period`.
 
 ## Their browser
 
-It is their own Chrome, with their sign-ins. Work in tabs you opened and close each when its work ends; only a tab that waits for the person stays. Read pages as text; screenshots are refused by a hook. A page that asks to prove you are human, or that refuses you, is the person's: no second way in.
+It is their own Chrome, with their sign-ins. Work in tabs you opened and close each when its work ends; only a tab that waits for the person stays. Read pages as text; screenshots are refused by a hook (a cloud browser may picture one element or region). A page that asks to prove you are human, or that refuses you, is the person's: no second way in.

@@ -6,6 +6,18 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.135.1] - 2026-12-30
+
+The plugin on a claude.ai account, where a session starts in an empty folder with a browser of its own.
+
+### Fixed
+- The screenshot guard also sees the cloud browser (`browser_take_screenshot`): a look at a whole page is refused, a
+  picture of one element or region and one saved for the person are not. While a run of `cloud/start.sh` is open on the
+  machine (6 hours at most), the session counts as a job search wherever it started; before, no folder told the guard
+  so.
+- `cloud/start.sh` tries a cenk-base that `CENK_BASE` names before it uses it, as it does with `stable`. The account's
+  cenk-base sets it in every session, so the check was skipped there.
+
 ## [0.135.0] - 2026-12-29
 
 What the first full run of 0.132.0 showed.
