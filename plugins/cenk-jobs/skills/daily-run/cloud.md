@@ -30,10 +30,11 @@ On top of what SKILL.md says: no sign-in, no draft in Gmail, no calendar event, 
 **The computer's answer,** before the search: a new `from-pc.json` in the exchange folder ([weekend-pc.md](weekend-pc.md)). Save it into `$RUN`, then `python3 -I "$C/for_pc.py" take "$RUN/from-pc.json" "$RUN/pc"`. Exit 1: the lines it refused are in `$RUN/pc/refused.md`; correct them, then `track.py batch` that file. Read the file's `notes` too: nothing prints them.
 
 **Search.** In place of LinkedIn and of the plain `collect.py`:
-1. `python3 -I "$C/read_pages.py" "$RUN"` writes `plan.tsv`, a line a page, and `ask.md`, how to read one.
+1. `python3 -I "$C/read_pages.py" "$RUN"` writes `plan.tsv`, a line a page, and `ask.md`, how to read one. It also writes `live.tsv`: boards of which the web reader has only an old or a cut copy.
 2. About 25 lines to an agent, five agents side by side: "Work in $RUN. Read ask.md, then do what it says for lines a to b of plan.tsv. Write only under raw/."
 3. The same command again: it now plans only what is missing or failed. Give those out once more, no third time.
-4. `collect.py --pages "$RUN/raw" --linkedin "$RUN/pc/linkedin" --out "$RUN/search.json"`. A search that was not read whole stays due by itself.
+4. With a browser of the session's own (`browser_navigate` among its tools): the lines of `live.tsv`, three to an agent, one agent after another, since they share one window: "Work in $RUN. Read ask-live.md, then do what it says for lines a to b of live.tsv. Write only under raw/." Without one: go on, these boards wait for the computer.
+5. `collect.py --pages "$RUN/raw" --linkedin "$RUN/pc/linkedin" --out "$RUN/search.json"`. A search that was not read whole stays due by itself.
 
 Over 400 pages: the first 400, and say how many are left. Never go round a page that refuses.
 
@@ -47,7 +48,7 @@ Over 400 pages: the first 400, and say how many are left. Never go round a page 
 
 What this machine cannot do is one row each, at once: `python3 -I "$C/for_pc.py" add <kind> "<what>" link=<address>`:
 - `apply` with `job=<id>`: a form at a site that refuses this browser. `go=<today>` only when the person said, in their own words, to send that application.
-- `site`: a page or an account only their Chrome reads. Also each search that `read_pages.py` left to the computer, LinkedIn aside: that comes by itself.
+- `site`: a page or an account only their Chrome reads. The searches that `read_pages.py` names for the computer come by themselves.
 
 Before the computer's day: `python3 -I "$C/for_pc.py" make "$RUN/pc"`, and its `for-pc.json` goes into the exchange folder in place of the old one, with the letter of each application it lists. No answer after that day: the computer was off, the rows stay. Say so once.
 

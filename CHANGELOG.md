@@ -6,6 +6,20 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.136.0] - 2026-12-30
+
+Without the person's computer nobody read the boards of which the web reader has only an old copy: 45 of them, most for
+over two weeks.
+
+### Added
+- The session's own browser reads such boards as they are today, ten a run, the longest unread first: `read_pages.py`
+  writes them to `live.tsv`, and `prompts/read-live.md` says how to read one. Greenhouse and Ashby only: Lever refuses
+  such a browser, so its boards still wait for the computer. A run without a browser goes on as before.
+
+### Fixed
+- "Home based" and "home office" in a place count as remote. "Home based - Worldwide" had been left out as a place of
+  its own.
+
 ## [0.135.1] - 2026-12-30
 
 The plugin on a claude.ai account, where a session starts in an empty folder with a browser of its own.
