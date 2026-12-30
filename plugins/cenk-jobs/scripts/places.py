@@ -127,7 +127,7 @@ def mode_key(text):
     text = str(text or "")
     if re.search(r"(?i)\b(?:not|non|no)[- ]+(?:fully[- ]+)?(?:remote|hybrid|on[- ]?site)\b", text):
         return "unknown"
-    remote = re.search(r"(?i)\bremote\b|\bwork from home\b|\bwfh\b", text)
+    remote = re.search(r"(?i)\bremote\b|\bwork from home\b|\bhome[- ]based\b|\bwfh\b", text)
     hybrid = re.search(r"(?i)\bhybrid\b", text)
     office = re.search(r"(?i)\bon[- ]?site\b|\bin[- ]office\b|\boffice[- ]based\b|\bin person\b", text)
     if hybrid:
@@ -142,13 +142,20 @@ def mode_key(text):
 # A label that names no city or country, only how far a job hires: "EMEA", "Europe; Worldwide".
 REGION = re.compile(r"\b(eu|emea|europe|european union|worldwide|anywhere|global)\b")
 OFFICE = re.compile(r"\b(hybrid|office|on-?site)\b")
+# Other words for remote: "Home based - EMEA", "Home Office (Germany)".
+AT_HOME = re.compile(r"\bhome[- ]?based\b|\bhome[- ]?office\b|\bwork(?:ing)? from home\b")
 # A bare "Remote", with a word of degree: "Fully remote", "100% remote".
 BARE = re.compile(r"\b(full|fully|completely|entirely|remote|remotely|100)\b|[\W_]+")
 
 
+def place_words(label):
+    """A place label in English, with one word for remote."""
+    return AT_HOME.sub("remote", english(label))
+
+
 def is_remote(label):
     """Whether a place label is a remote one, or names only regions. "Berlin (Hybrid, 2 days remote)" is an office."""
-    text = english(label)
+    text = place_words(label)
     if OFFICE.search(text):
         return False
     return "remote" in text or bool(REGION.search(text)) and not re.sub(r"\band\b|[\W_]+", "", REGION.sub("", text))
@@ -168,7 +175,7 @@ class Scope:
         if in_place(label, self.never):
             return False
         if is_remote(label):
-            bare = not BARE.sub("", english(label))
+            bare = not BARE.sub("", place_words(label))
             return bare or in_place(label, [*self.office, *self.remote, "worldwide", "anywhere", "global"])
         return not self.office or in_place(label, self.office)
 

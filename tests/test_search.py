@@ -182,6 +182,8 @@ def test_a_title_must_hold_a_role_as_whole_words(passes, title, wanted):
         ("Rome, Italy", True),
         ("ROME", True),
         ("Rome (Hybrid)", True),
+        ("Home based - Worldwide", True),
+        ("Home Based - Americas", False),
         ("Remote, Italy", True),
         ("Remote, EMEA", True),
         ("Remote", True),
@@ -459,20 +461,51 @@ def test_the_cloud_plans_each_page_once_and_only_what_is_missing(home, cli, sear
     said, rows = plan()
     base = "remoterocketship-country-italy-jobs-"
     assert [(r[1], r[3]) for r in rows] == [("greenhouse-acme", "3"), (base + "cto", "2"), (base + "tech-lead", "1,2")]
-    assert "content=true" not in rows[0][2] and "left to the person's computer: searches 4, 5" in said
+    assert "content=true" not in rows[0][2] and "person's computer: searches 4\n" in said
     (run / "raw" / "greenhouse-acme.tsv").write_text("#fail refused", encoding="utf-8")
     (run / "raw" / (base + "cto.tsv")).write_text(f"#ok {ago(0)}", encoding="utf-8")
     assert [r[1] for r in plan()[1]] == ["greenhouse-acme", base + "tech-lead"]
 
 
-def test_a_techs_filter_is_asked_only_where_the_site_heeds_it():
+def test_a_board_with_only_an_old_copy_goes_to_the_sessions_browser(home, cli, searches):
+    waiting = {"copy": ago(1), "last_checked": ago(9)}
+    searches(
+        {"board": "newer", **waiting, "last_checked": ago(8)},
+        {"board": "older", **waiting},
+        {"board": "Acme Labs", "source": "ashby"},
+        {"board": "fresh"},
+        {"board": "acme", "source": "lever", **waiting},  # it refuses such a browser
+    )
+    run = home / "run"
+
+    def live():
+        said = cli("../cloud/read_pages.py", run)
+        lines = (run / "live.tsv").read_text(encoding="utf-8").splitlines()
+        return said, {line.split("\t")[1]: line.split("\t")[2] for line in lines}
+
+    said, boards = live()
+    assert list(boards) == ["greenhouse-older", "greenhouse-newer"] and "computer: searches 5\n" in said
+    assert boards["greenhouse-older"] == "https://boards-api.greenhouse.io/v1/boards/older/jobs"
+    (run / "raw" / "ashby-acme labs.tsv").write_text(f"#ok {ago(60)}", encoding="utf-8")  # the web reader's
+    (run / "raw" / "greenhouse-fresh.tsv").write_text(f"#ok {ago(1)}", encoding="utf-8")
+    (run / "raw" / "greenhouse-older.tsv").write_text(f"#ok {ago(0)}", encoding="utf-8")  # the browser's
+    said, boards = live()
+    assert boards["ashby-acme labs"] == "https://jobs.ashbyhq.com/Acme%20Labs"
+    assert set(boards) == {"greenhouse-newer", "ashby-acme labs"} and said.startswith("0 pages")
+    many = [{"board": f"b{n}", **waiting} for n in range(12)]
+    searches(*many)
+    assert len(live()[1]) == 10
+
+
+def test_a_techs_filter_is_asked_only_where_the_site_heeds_it(monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
     import sources
 
     asked = sources.pages({"source": "remoterocketship", "board": "italy", "tech": "java"}, ["java", "tech lead"])
     assert [page.url.partition("?")[2] for page in asked] == ["techStack=java", ""]
 
 
-def test_a_board_only_the_computer_can_read_whole_is_left_to_it_for_a_week(searches, collect, stored):
+def test_a_board_the_web_reader_has_only_an_old_copy_of_is_marked_for_a_week(searches, collect, stored):
     searches({}, {"source": "lever"})
     collect({"greenhouse-acme": f"#ok {ago(60)}", "lever-acme": "#fail refused"})
     assert stored(1)["copy"] == ago(0) and "copy" not in stored(2)

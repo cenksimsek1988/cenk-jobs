@@ -231,7 +231,7 @@ def mark(rec, readings, held, found_n, cloud):
         else:
             lines.append(f"{searches.named(row)}: {not_whole(r)}; it stays due")
             if cloud and set(r.lacks) == {"copy"} and row["source"] in sources.BOARDS:
-                row["copy"] = model.today()  # read_pages.py leaves it to the computer for a week
+                row["copy"] = model.today()  # for a week read_pages.py keeps it from the web reader
     if for_chrome:
         lines.append(f"LinkedIn searches {', '.join(for_chrome)} wait for the person's Chrome (linkedin.py plan)")
     for source in held:
