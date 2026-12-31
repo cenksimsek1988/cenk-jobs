@@ -36,6 +36,7 @@ COPIES = re.compile(
     r"(?i)(^|\.)(himalayas\.app|remoterocketship\.com|jobicy\.com|remotive\.com|weworkremotely\.com|remoteok\.com|"
     r"arbeitnow\.com|jobgether\.com|freelancermap\.(de|com)|linkedin\.com|indeed\.com|glassdoor\.\w+)$"
 )
+OF_SKILL = ("missing_must_have", "stack", "domain", "scope", "seniority")  # the gaps a letter speaks of
 BROWSER_ONLY = re.compile(r"(?i)(^|\.)(linkedin\.com|dover\.com)$")  # read only in the person's own browser
 
 
@@ -255,9 +256,15 @@ LETTER = obj(letter=str, drafts=[obj(question=str, answer=str)])
 
 
 def record_for(run, part, job_id):
-    """The part of the career record, and the story cards that match this ad."""
+    """The part of the career record, what was learned of the skills of its gaps, and the story cards that match this
+    ad."""
+    gaps = [g for g in run.rec.jobs[job_id]["prep"].get("gaps") or [] if g["kind"] in OF_SKILL]
+    asked = [f"{gap.get('what')} {gap.get('closest')}" for gap in gaps]
+    more = "\n".join(f"- {stories.clean(run.env, fact)}" for fact in career.about(run.env, asked))
     told = stories.for_ad(run.env, sift.ad(run, job_id))
-    return "\n\n".join([run.facts(part), *(f"STORY CARD {card}" for card in told)])
+    return "\n\n".join(
+        [run.facts(part), *([f"MORE OF THE RECORD\n{more}"] if more else []), *(f"STORY CARD {c}" for c in told)]
+    )
 
 
 def letter_plan(run):
