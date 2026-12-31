@@ -465,6 +465,23 @@ def test_a_letter_draws_on_the_cards_its_ad_names(home, cli, search):
         assert "# Talk" not in text and "# Sea" not in text
 
 
+def test_a_letter_gets_what_was_learned_of_the_skill_of_a_gap(home, cli, search):
+    seen = {}
+    cli("career.py", "learn", "Kafka: the consumers of 3f2a9bc", "--source", "chat")
+
+    def keep(step):
+        return lambda text, ids: seen.update({step: text}) or agents.DEFAULT[step]
+
+    near = gap("Kafka at scale", held="near", fact="Kafka")
+    answers = {**on_form(letter_field="yes"), **fit(near), "letter": keep("letter"), "review": keep("review")}
+    screening(home, cli, answers, *search("J1"))
+    for text in seen.values():
+        told = text.partition("MORE OF THE RECORD\n")[2]
+        assert "- 2026-11-05: Ran the Kafka on-call rota for two years\n" in told
+        assert "Kafka: the consumers of [left out]" in told and "3f2a9bc" not in text
+    assert len(seen) == 2
+
+
 # --- the run ---
 
 

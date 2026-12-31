@@ -91,6 +91,30 @@ def test_what_was_learned_is_found_by_a_word_and_never_whole_in_a_part(cli):
     assert "names none" in cli("career.py", "find", "3f2a9bc")
 
 
+def test_what_was_learned_of_a_skill_is_found_by_its_name_only(home, monkeypatch, career):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    import career as record
+    import jsenv
+
+    held, env = career(), jsenv.load(str(home / "job-search.env"))
+    held["skills"]["levels"][0]["items"] += ["C#, Go"]
+    held["learnings"] += [
+        {"date": "2026-11-06", "fact": "Wrote the C# client"},
+        "Go: two small tools",  # an older record's plain line
+        {"date": "2026-11-07", "fact": "Python, " + "a very long story " * 10},
+        {"date": "2026-11-08", "fact": "Python: the reports"},
+    ]
+    (home / "career-records" / "career.json").write_text(json.dumps(held), encoding="utf-8")
+    rota = "2026-11-05: Ran the Kafka on-call rota for two years"
+    assert record.about(env, ["Kafka at scale", "C# or Go"]) == [
+        "2026-11-06: Wrote the C# client",
+        "Go: two small tools",
+        rota,
+    ]
+    assert record.about(env, ["go on-call for two years"]) == []
+    assert record.about(env, ["Python"], budget=60) == ["2026-11-08: Python: the reports"]
+
+
 # --- one value ---
 
 

@@ -22,8 +22,10 @@ An item with "status": "pending" was confirmed by nobody, one with "private": tr
 """
 
 import argparse
+import collections
 import contextlib
 import datetime
+import itertools
 import json
 import os
 import re
@@ -225,7 +227,7 @@ def view(env, name, data, profile):
 def part(env, name, data=None, profile=None):
     """The text of a part. No pay figure is in one: the code compares pay and fills it in."""
     held = view(env, name, data or record(env), profile or profilelib.load(env))
-    out = [f"The {name} part of the person's career record. Facts only; what is not here is not in the record."]
+    out = [f"The {name} part of the person's career record. Facts only: claim nothing it does not say."]
     out += [line for key, value in held.items() for line in lines(key, value)]
     return "\n".join(_without_pay(line) for line in out) + "\n"
 
@@ -261,6 +263,44 @@ def find(env, words):
     keys = ("experience", "people_management", "personal_projects", "education", "learnings")
     found = [f"{name}: {text}" for key in keys for name, text in _texts(data.get(key), key)]
     return list(dict.fromkeys(no_pay(f) for f in found if pattern.search(jsenv.plain(f.partition(": ")[2]))))
+
+
+def about(env, texts, budget=6000):
+    """What was learned of each skill these texts name. No part shows it. Example: a gap "limited front end (React)"
+    brings the pages they built in React. The skills take turns, the shortest facts first, and one too long for the rest
+    of the budget is left out. A fact has its day in front: of two that disagree the newer counts."""
+    data = settled(record(env))
+    facts = {}
+    for row in data.get("learnings") or []:
+        text, day = (row.get("fact"), row.get("date")) if isinstance(row, dict) else (row, "")
+        text = no_pay(" ".join(str(text or "").split()))
+        facts[f"{day}: {text}" if day else text] = _tokens(text)
+    # Only the names of skills count: the plain words of a gap would bring notes on the search itself.
+    wanted = sorted(_skill_names(data, facts) & set().union(*map(_tokens, texts)))
+    piles = [sorted((f for f, tokens in facts.items() if skill in tokens), key=len) for skill in wanted]
+    out = []
+    for fact in dict.fromkeys(f for turn in itertools.zip_longest(*piles) for f in turn if f):
+        if len(fact) <= budget:
+            out.append(fact)
+            budget -= len(fact)
+    return out
+
+
+def _tokens(text):
+    """The words of a text, a short one in its own letters: "Go" and "R" are skills, "go" is none."""
+    words = re.findall(r"[^\W\d_][\w+#]*", text)
+    return {w if len(w) <= 3 else jsenv.plain(w) for w in words}
+
+
+def _skill_names(data, facts):
+    """The words of the skill lists that are names: written with a capital there, and mostly so in the facts."""
+    held = data.get("skills") if isinstance(data.get("skills"), dict) else {}
+    jobs = [job.get("technologies") for job in data.get("experience") or [] if isinstance(job, dict)]
+    said = [text.partition(": ")[0] for _, text in _texts([held.get("levels"), held.get("not_known"), jobs], "")]
+    said.append(str(held.get("kept_off") or ""))
+    written = collections.Counter(w for text in [*facts, *said] for w in re.findall(r"[^\W\d_][\w+#]*", text))
+    names = [w for w in re.findall(r"[^\W\d_][\w+#]*", " ".join(said)) if w != w.lower()]
+    return _tokens(" ".join(w for w in names if written[w] > written[w.lower()]))
 
 
 # --- one value ---
@@ -395,7 +435,7 @@ def not_a_fact(text):
 
 
 def learn(env, fact, source):
-    """One more line of what was learned. It reaches a letter through find, never whole."""
+    """One more line of what was learned. It reaches a letter through about, when a gap names its skill."""
     fact = " ".join(fact.split())
     why = not_a_fact(fact)
     if why:

@@ -102,6 +102,11 @@ def _words(text):
 def shown(env, card):
     """A card whole, as an agent reads it: without its sources, a repository or a commit."""
     text = f"# {card['title']} ({card['when']})\n" + "\n".join(f"{n}: {t}" for n, t in card["sections"].items() if t)
+    return clean(env, text)
+
+
+def clean(env, text):
+    """A text without the names of repositories and commits."""
     return _inner(env).sub("[left out]", text)
 
 

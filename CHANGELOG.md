@@ -6,6 +6,16 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.137.0] - 2026-12-31
+
+A letter said that the person had only reviewed work which their record says they had done.
+
+### Fixed
+- The letter and its review read one part of the career record, and its first line called that part the whole record. Now
+  they also get what was learned of each skill a gap names (`career.about`), and the line no longer says so.
+- A draft for a form that asks how the text was made never says that the person wrote, checked or approved it.
+- A letter names no other application of the person's.
+
 ## [0.136.0] - 2026-12-30
 
 Without the person's computer nobody read the boards of which the web reader has only an old copy: 45 of them, most for
